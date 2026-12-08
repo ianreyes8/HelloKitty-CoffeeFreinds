@@ -3,6 +3,8 @@ import {
   Clock,
   Heart,
   Infinity as InfinityIcon,
+  Lock,
+  Mail,
   Pause,
   Play,
   ShoppingBag,
@@ -19,22 +21,27 @@ import { OrientationLock } from './components/OrientationLock';
 import { ParticleOverlay, ParticleOverlayHandle } from './components/ParticleOverlay';
 import { ShopModal } from './components/ShopModal';
 import { TitleScreen } from './components/TitleScreen';
-import { GoldenBowIcon } from './components/svg/FoodAndItems';
+import { GoldenBowIcon, HeartIcon } from './components/svg/FoodAndItems';
 import { MILESTONES, RECIPES } from './game/data';
 import {
   applyOrderDelivery,
   claimDailyQuestReward,
+  claimDailyStreakReward,
   claimMilestoneReward,
   clearActiveSession,
   computeUnlockedRecipes,
   createCustomerOrder,
+  deliverVipFirstStep,
+  ensureDailyStreak,
   ensureTodayQuests,
   evaluateIngredientSequence,
   getDayConfig,
   getEndlessWaveConfig,
   getModePatienceAndSpawn,
+  isSecretNoteUnlocked,
   loadActiveSession,
   loadSaveData,
+  markSecretNoteRead,
   persistActiveSession,
   persistSaveData,
   purchaseOrEquipDecor,
@@ -86,6 +93,7 @@ export default function App() {
   const [activeModal, setActiveModal] = useState<'none' | 'shop' | 'collection'>('none');
   const [collectionTab, setCollectionTab] = useState<CollectionTab>('diarios');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [secretNoteOpen, setSecretNoteOpen] = useState(false);
 
   // Level Mode ("Por Niveles") state
   const [currentDay, setCurrentDay] = useState<number>(() => save.highestDay);
@@ -122,10 +130,12 @@ export default function App() {
 
   const dayConfig = getDayConfig(currentDay);
   const endlessConfig = getEndlessWaveConfig(endlessServed);
+  const secretInfo = isSecretNoteUnlocked(save);
 
-  const readyDailyCount = save.dailyQuests.quests.filter(
-    (q) => q.progress >= q.target && !q.claimed,
-  ).length;
+  const streakReadyCount = save.dailyStreak.claimedToday ? 0 : 1;
+  const readyDailyCount =
+    save.dailyQuests.quests.filter((q) => q.progress >= q.target && !q.claimed).length +
+    streakReadyCount;
   const readyMilestonesCount = MILESTONES.filter(
     (m) => save[m.metric] >= m.target && !save.claimedMilestones.includes(m.id),
   ).length;
@@ -220,8 +230,8 @@ export default function App() {
       soundEngine.playClick();
       soundEngine.startMusic(saveRef.current.equippedDecor.music);
 
-      // Refresh daily quests if calendar date rolled over
-      setSave((prev) => ensureTodayQuests(prev));
+      // Refresh daily quests & streak if calendar date rolled over
+      setSave((prev) => ensureDailyStreak(ensureTodayQuests(prev)));
 
       try {
         const orientation = window.screen?.orientation as
@@ -276,7 +286,7 @@ export default function App() {
     soundEngine.unlock();
     soundEngine.playClick();
     soundEngine.startMusic(saveRef.current.equippedDecor.music);
-    setSave((prev) => ensureTodayQuests(prev));
+    setSave((prev) => ensureDailyStreak(ensureTodayQuests(prev)));
 
     setTray([]);
     setCraftedRecipe(null);
@@ -458,10 +468,16 @@ export default function App() {
           const freeSlots = [0, 1, 2].filter((s) => !occupied.has(s));
           if (freeSlots.length > 0) {
             const chosenSlot = freeSlots[Math.floor(Math.random() * freeSlots.length)];
+            const allowVip =
+              saveRef.current.totalServed >= 2 ||
+              selectedMode === 'infinito' ||
+              currentDay >= 2;
             const newOrder = createCustomerOrder(
               chosenSlot,
               saveRef.current.unlockedRecipes,
               updated.map((c) => c.characterId),
+              Math.random,
+              allowVip,
             );
             return [...updated, newOrder];
           }
@@ -483,10 +499,45 @@ export default function App() {
       const target = customersRef.current.find(
         (c) =>
           c.instanceId === orderId &&
-          c.recipeId === recipeToDeliver.id &&
-          c.mood !== 'served',
+          c.mood !== 'served' &&
+          (c.recipeId === recipeToDeliver.id ||
+            c.secondaryRecipeId === recipeToDeliver.id),
       );
       if (!target) return;
+
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+
+      // VIP 2-dessert combo: complete step 1/2 cleanly
+      if (target.isVip && target.secondaryRecipeId) {
+        const stepRes = deliverVipFirstStep(
+          saveRef.current,
+          target,
+          recipeToDeliver.id,
+        );
+        persistSaveData(storage, stepRes.nextSave);
+        setSave(stepRes.nextSave);
+        soundEngine.playDeliverSuccess(false);
+
+        const slotXRatio = target.slotIndex === 0 ? 0.2 : target.slotIndex === 1 ? 0.5 : 0.8;
+        particleRef.current?.burst('craft', slotXRatio, 0.42);
+        const rwId = `rw_vip_${Date.now()}_${Math.random()}`;
+        setRewards((r) => [
+          ...r,
+          { id: rwId, slotIndex: target.slotIndex, coins: stepRes.partialCoins, hearts: 0 },
+        ]);
+        window.setTimeout(() => {
+          setRewards((r) => r.filter((item) => item.id !== rwId));
+        }, 1100);
+
+        setCraftedRecipe(null);
+        setTray([]);
+        setCustomers((prevCustomers) =>
+          prevCustomers.map((c) =>
+            c.instanceId === orderId ? stepRes.updatedOrder : c,
+          ),
+        );
+        return;
+      }
 
       const result = applyOrderDelivery(saveRef.current, target);
 
@@ -559,7 +610,7 @@ export default function App() {
 
       const slotXRatio = target.slotIndex === 0 ? 0.2 : target.slotIndex === 1 ? 0.5 : 0.8;
       particleRef.current?.burst(
-        result.isFavorite ? 'favorite' : 'deliver',
+        result.isFavorite || target.isVip ? 'favorite' : 'deliver',
         slotXRatio,
         0.4,
       );
@@ -647,7 +698,12 @@ export default function App() {
         window.setTimeout(() => setKittyCelebrating(false), 550);
 
         const matchingCustomers = customers
-          .filter((c) => c.recipeId === evalResult.recipe.id && c.mood !== 'served')
+          .filter(
+            (c) =>
+              c.mood !== 'served' &&
+              (c.recipeId === evalResult.recipe.id ||
+                c.secondaryRecipeId === evalResult.recipe.id),
+          )
           .sort((a, b) => a.patience - b.patience);
 
         if (matchingCustomers.length > 0) {
@@ -664,6 +720,16 @@ export default function App() {
         setTray(nextTray);
       } else {
         soundEngine.playOops();
+        if (selectedMode === 'hora_pico') {
+          setRushCombo(0);
+        }
+        setCustomers((prev) =>
+          prev.map((c) =>
+            c.mood === 'served'
+              ? c
+              : { ...c, patience: Math.max(8, c.patience - 4) },
+          ),
+        );
         setTray(nextTray);
         setTrayError(true);
         window.setTimeout(() => {
@@ -672,7 +738,7 @@ export default function App() {
         }, 420);
       }
     },
-    [craftedRecipe, tray, customers, deliverToCustomer],
+    [craftedRecipe, tray, customers, deliverToCustomer, selectedMode],
   );
 
   const handleClearTray = useCallback(() => {
@@ -697,7 +763,12 @@ export default function App() {
   const handleDeliverCraftedBtn = useCallback(() => {
     if (!craftedRecipe) return;
     const match = customers
-      .filter((c) => c.recipeId === craftedRecipe.id && c.mood !== 'served')
+      .filter(
+        (c) =>
+          c.mood !== 'served' &&
+          (c.recipeId === craftedRecipe.id ||
+            c.secondaryRecipeId === craftedRecipe.id),
+      )
       .sort((a, b) => a.patience - b.patience)[0];
     if (match) {
       deliverToCustomer(match.instanceId, craftedRecipe);
@@ -706,46 +777,81 @@ export default function App() {
 
   const handleBuyOrEquip = useCallback((decorId: DecorId) => {
     soundEngine.playClick();
-    setSave((prev) => {
-      const res = purchaseOrEquipDecor(prev, decorId);
-      if (res.action === 'purchased_and_equipped') {
-        soundEngine.playCraftSparkle();
-      }
-      return res.nextSave;
-    });
+    const res = purchaseOrEquipDecor(saveRef.current, decorId);
+    if (res.action === 'purchased_and_equipped') {
+      soundEngine.playCraftSparkle();
+      particleRef.current?.burst('craft', 0.5, 0.35);
+    }
+    if (res.action !== 'insufficient_coins') {
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+      persistSaveData(storage, res.nextSave);
+      setSave(res.nextSave);
+    }
   }, []);
 
   const handleClaimDailyQuest = useCallback(
     (questId: string) => {
-      soundEngine.playLevelUp();
-      setSave((prev) => {
-        const res = claimDailyQuestReward(prev, questId);
-        if (res.claimedCoins > 0) {
-          showUnlockNotice(`¡Logro diario cobrado: +${res.claimedCoins} Lazos!`);
-        }
-        return res.nextSave;
-      });
+      const res = claimDailyQuestReward(saveRef.current, questId);
+      if (res.claimedCoins > 0) {
+        soundEngine.playLevelUp();
+        const storage = typeof window !== 'undefined' ? window.localStorage : null;
+        persistSaveData(storage, res.nextSave);
+        setSave(res.nextSave);
+        showUnlockNotice(`¡Logro diario cobrado: +${res.claimedCoins} Lazos!`);
+      }
     },
     [showUnlockNotice],
   );
+
+  const handleClaimDailyStreak = useCallback(() => {
+    const res = claimDailyStreakReward(saveRef.current);
+    if (res.claimedCoins > 0) {
+      soundEngine.playLevelUp();
+      particleRef.current?.burst('favorite', 0.5, 0.38);
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+      persistSaveData(storage, res.nextSave);
+      setSave(res.nextSave);
+      showUnlockNotice(`¡Racha diaria cobrada: +${res.claimedCoins} Lazos!`);
+    }
+  }, [showUnlockNotice]);
 
   const handleClaimMilestone = useCallback(
     (milestoneId: string) => {
-      soundEngine.playLevelUp();
-      setSave((prev) => {
-        const res = claimMilestoneReward(prev, milestoneId);
-        if (res.claimedCoins > 0) {
-          showUnlockNotice(`¡Meta completada: +${res.claimedCoins} Lazos!`);
-        }
-        return res.nextSave;
-      });
+      const res = claimMilestoneReward(saveRef.current, milestoneId);
+      if (res.claimedCoins > 0) {
+        soundEngine.playLevelUp();
+        const storage = typeof window !== 'undefined' ? window.localStorage : null;
+        persistSaveData(storage, res.nextSave);
+        setSave(res.nextSave);
+        showUnlockNotice(`¡Meta completada: +${res.claimedCoins} Lazos!`);
+      }
     },
     [showUnlockNotice],
   );
 
+  const handleOpenSecretNote = useCallback(() => {
+    soundEngine.playClick();
+    setSecretNoteOpen(true);
+    const info = isSecretNoteUnlocked(saveRef.current);
+    if (info.unlocked) {
+      particleRef.current?.burst('favorite', 0.5, 0.35);
+      if (!saveRef.current.secretNoteRead) {
+        const next = markSecretNoteRead(saveRef.current);
+        const storage = typeof window !== 'undefined' ? window.localStorage : null;
+        persistSaveData(storage, next);
+        setSave(next);
+      }
+    }
+  }, []);
+
   const matchingCraftedExists =
     craftedRecipe !== null &&
-    customers.some((c) => c.recipeId === craftedRecipe.id && c.mood !== 'served');
+    customers.some(
+      (c) =>
+        c.mood !== 'served' &&
+        (c.recipeId === craftedRecipe.id ||
+          c.secondaryRecipeId === craftedRecipe.id),
+    );
 
   return (
     <div className="relative flex h-dvh w-full items-center justify-center overflow-hidden bg-[#FFE4EC]">
@@ -758,6 +864,9 @@ export default function App() {
             totalCoins={save.coins}
             totalServed={save.totalServed}
             highestDay={save.highestDay}
+            streakCount={save.dailyStreak.count}
+            secretUnlocked={secretInfo.unlocked}
+            secretUnread={secretInfo.unlocked && !save.secretNoteRead}
             bestRushServed={save.bestRushServed}
             bestEndlessServed={save.bestEndlessServed}
             readyDailyCount={readyDailyCount}
@@ -775,6 +884,7 @@ export default function App() {
               setCollectionTab(tab);
               setActiveModal('collection');
             }}
+            onOpenSecretNote={handleOpenSecretNote}
             onResumeSession={handleResumeSession}
             onRequestReset={() => {
               soundEngine.playClick();
@@ -1196,7 +1306,7 @@ export default function App() {
         {unlockBanner && (
           <div
             role="status"
-            className="pointer-events-none absolute top-20 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-2xl border-2 border-[#5C4033] bg-[#FFFDD0] px-4 py-1.5 text-xs font-extrabold text-[#5C4033] shadow-[0_4px_0_#5C4033] animate-kawaii-pop"
+            className="pointer-events-none absolute top-3 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-2xl border-2 border-[#5C4033] bg-[#FFFDD0] px-4 py-1.5 text-xs font-extrabold text-[#5C4033] shadow-[0_4px_0_#5C4033] animate-kawaii-pop"
           >
             {unlockBanner}
           </div>
@@ -1209,12 +1319,77 @@ export default function App() {
             save={save}
             initialTab={collectionTab}
             onClaimDailyQuest={handleClaimDailyQuest}
+            onClaimDailyStreak={handleClaimDailyStreak}
             onClaimMilestone={handleClaimMilestone}
+            onOpenSecretNote={handleOpenSecretNote}
             onClose={() => {
               soundEngine.playClick();
               setActiveModal('none');
             }}
           />
+        )}
+
+        {/* Secret Romantic Surprise Note Modal */}
+        {secretNoteOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#5C4033]/55 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="secret-note-title"
+          >
+            <div className="w-full max-w-xs rounded-[28px] border-[3px] border-[#5C4033] bg-[#FFF9F2] p-6 text-center shadow-[0_8px_0_#5C4033] animate-kawaii-pop">
+              <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border-[2.5px] border-[#5C4033] bg-[#FFD1DC]">
+                {secretInfo.unlocked ? (
+                  <Mail className="h-7 w-7 text-[#E0284F]" />
+                ) : (
+                  <Lock className="h-7 w-7 text-[#8B6554]" />
+                )}
+              </div>
+
+              <h2
+                id="secret-note-title"
+                className="font-display text-2xl font-bold text-[#5C4033]"
+              >
+                {secretInfo.unlocked ? 'Para Mi Pastelera Favorita' : 'Carta Secreta Sellada'}
+              </h2>
+
+              {secretInfo.unlocked ? (
+                <div className="mt-3 rounded-2xl border-2 border-[#E0284F]/40 bg-[#FFF0F5] p-4 text-center">
+                  <div className="mb-1.5 flex justify-center gap-1">
+                    <HeartIcon className="h-4 w-4" />
+                    <HeartIcon className="h-4 w-4" />
+                    <HeartIcon className="h-4 w-4" />
+                  </div>
+                  <p className="text-xs font-extrabold leading-relaxed text-[#5C4033] sm:text-sm">
+                    Gracias por hacer de cada día algo más dulce, bonito y especial. Igual que en esta cafetería, contigo todo sabe a magia y alegría.
+                  </p>
+                  <p className="mt-2.5 text-[11px] font-extrabold text-[#E0284F]">
+                    Con todo mi cariño, siempre juntos
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-3 space-y-2 rounded-2xl border-2 border-dashed border-[#5C4033]/35 bg-[#FFFDD0] p-4 text-xs font-bold text-[#8B6554]">
+                  <p>
+                    Desbloquea esta sorpresa llegando al <span className="text-[#5C4033] font-extrabold">Día {secretInfo.targetDay}</span> en Niveles o subiendo <span className="text-[#5C4033] font-extrabold">{secretInfo.targetFriends} amigos a Nivel 3</span>.
+                  </p>
+                  <p className="text-[11px] font-extrabold text-[#E0284F] tabular-nums">
+                    Progreso actual: Día {save.highestDay}/{secretInfo.targetDay} · {secretInfo.level3FriendsCount}/{secretInfo.targetFriends} amigos Nv. 3
+                  </p>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setSecretNoteOpen(false);
+                }}
+                className="font-display mt-5 min-h-[46px] w-full rounded-2xl border-[2.5px] border-[#5C4033] bg-[#E0284F] text-base font-bold text-white shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+              >
+                {secretInfo.unlocked ? 'Guardar en el corazón' : 'Seguir jugando'}
+              </button>
+            </div>
+          </div>
         )}
 
         {/* Confirm Reset From Zero Modal */}

@@ -27,7 +27,17 @@ export const ShopModal: React.FC<ShopModalProps> = ({
   onClose,
 }) => {
   const [activeCat, setActiveCat] = useState<DecorCategory>('wallpaper');
+  const [savedFeedback, setSavedFeedback] = useState<string | null>(null);
   const items = DECOR_ITEMS.filter((item) => item.category === activeCat);
+
+  const handleAction = (item: (typeof DECOR_ITEMS)[number], wasOwned: boolean) => {
+    onBuyOrEquip(item.id);
+    setSavedFeedback(
+      wasOwned
+        ? `¡${item.name} equipado y guardado!`
+        : `¡${item.name} comprado y guardado!`,
+    );
+  };
 
   return (
     <div
@@ -83,6 +93,17 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           })}
         </div>
 
+        {savedFeedback && (
+          <div
+            role="status"
+            data-testid="shop-saved-banner"
+            className="flex items-center justify-center gap-1.5 border-b-2 border-[#5C4033]/15 bg-[#CCF2DC] px-3 py-1.5 text-xs font-extrabold text-[#5C4033]"
+          >
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            <span>{savedFeedback}</span>
+          </div>
+        )}
+
         {/* Items List */}
         <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
           {items.map((item) => {
@@ -119,7 +140,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 ) : isOwned ? (
                   <button
                     type="button"
-                    onClick={() => onBuyOrEquip(item.id)}
+                    onClick={() => handleAction(item, true)}
                     className="min-h-[44px] shrink-0 rounded-xl border-2 border-[#5C4033] bg-[#FFFDD0] px-3.5 text-xs font-extrabold text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
                   >
                     Equipar
@@ -127,7 +148,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => onBuyOrEquip(item.id)}
+                    onClick={() => handleAction(item, false)}
                     disabled={!canAfford}
                     className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border-2 border-[#5C4033] bg-[#FFD1DC] px-3 text-xs font-extrabold text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none disabled:opacity-45 tabular-nums"
                   >

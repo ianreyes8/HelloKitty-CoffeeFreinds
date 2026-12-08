@@ -23,35 +23,35 @@ export const RECIPES: RecipeDef[] = [
     id: 'pastel_fresa',
     name: 'Pastel de Fresa',
     ingredients: ['masa', 'fresas', 'crema'],
-    rewardCoins: 20,
+    rewardCoins: 12,
     starter: true,
   },
   {
     id: 'matcha_latte',
     name: 'Matcha Latte',
     ingredients: ['leche', 'matcha'],
-    rewardCoins: 15,
+    rewardCoins: 8,
     starter: true,
   },
   {
     id: 'choco_cupcake',
     name: 'Cupcake Choco',
     ingredients: ['masa', 'chocolate', 'crema'],
-    rewardCoins: 20,
+    rewardCoins: 12,
     starter: true,
   },
   {
     id: 'leche_fresa',
     name: 'Batido de Fresa',
     ingredients: ['leche', 'fresas'],
-    rewardCoins: 15,
+    rewardCoins: 8,
     starter: true,
   },
   {
     id: 'tarta_choco',
     name: 'Tarta Choco-Fresa',
     ingredients: ['masa', 'chocolate', 'fresas'],
-    rewardCoins: 28,
+    rewardCoins: 16,
     unlockRequirementText: 'Amistad Nv. 2 o Día 2',
     starter: false,
   },
@@ -59,7 +59,7 @@ export const RECIPES: RecipeDef[] = [
     id: 'mousse_choco',
     name: 'Mousse Choco',
     ingredients: ['crema', 'chocolate', 'fresas'],
-    rewardCoins: 30,
+    rewardCoins: 18,
     unlockRequirementText: 'Amistad Nv. 2 o Día 2',
     starter: false,
   },
@@ -67,7 +67,7 @@ export const RECIPES: RecipeDef[] = [
     id: 'parfait_magico',
     name: 'Parfait Mágico',
     ingredients: ['fresas', 'matcha', 'crema'],
-    rewardCoins: 32,
+    rewardCoins: 20,
     unlockRequirementText: 'Amistad Nv. 3 o Día 3',
     starter: false,
   },
@@ -75,7 +75,7 @@ export const RECIPES: RecipeDef[] = [
     id: 'helado_fresa',
     name: 'Helado de Fresa',
     ingredients: ['fresas', 'leche', 'crema'],
-    rewardCoins: 35,
+    rewardCoins: 22,
     unlockRequirementText: 'Amistad Nv. 3 o Día 4',
     starter: false,
   },
@@ -87,49 +87,49 @@ export const MILESTONES: MilestoneDef[] = [
     title: 'Primera Tarde Dulce (5 pedidos)',
     target: 5,
     metric: 'totalServed',
-    rewardCoins: 25,
+    rewardCoins: 15,
   },
   {
     id: 'serve_15',
     title: 'Pastelera Estrella (15 pedidos)',
     target: 15,
     metric: 'totalServed',
-    rewardCoins: 45,
+    rewardCoins: 28,
   },
   {
     id: 'serve_35',
     title: 'Reina del Café (35 pedidos)',
     target: 35,
     metric: 'totalServed',
-    rewardCoins: 80,
+    rewardCoins: 50,
   },
   {
     id: 'hearts_10',
-    title: 'Corazón Kawaii (10 corazones)',
-    target: 10,
+    title: 'Corazón Kawaii (15 corazones)',
+    target: 15,
     metric: 'totalHearts',
-    rewardCoins: 35,
+    rewardCoins: 22,
   },
   {
     id: 'day_3',
     title: 'Completa el Día 3 en Niveles',
     target: 3,
     metric: 'highestDay',
-    rewardCoins: 60,
+    rewardCoins: 38,
   },
   {
     id: 'rush_6',
     title: 'Hora Pico: 6+ pedidos en 60s',
     target: 6,
     metric: 'bestRushServed',
-    rewardCoins: 55,
+    rewardCoins: 35,
   },
   {
     id: 'endless_10',
     title: 'Modo Infinito: 10+ pedidos',
     target: 10,
     metric: 'bestEndlessServed',
-    rewardCoins: 65,
+    rewardCoins: 42,
   },
 ];
 
@@ -179,6 +179,26 @@ export const CHARACTERS: Record<CharacterId, CharacterDef> = {
     giftUnlockLevel: 2,
     accentHex: '#9CC7FF',
   },
+  pompom: {
+    id: 'pompom',
+    name: 'Pompompurin',
+    speciesLabel: 'Perrito Caramelo VIP',
+    favoriteRecipe: 'tarta_choco',
+    giftName: 'Boina Caramelo',
+    giftUnlockLevel: 2,
+    accentHex: '#FFD166',
+    vipEligible: true,
+  },
+  pochacco: {
+    id: 'pochacco',
+    name: 'Pochacco',
+    speciesLabel: 'Perrito Deportista VIP',
+    favoriteRecipe: 'parfait_magico',
+    giftName: 'Visera Pastel',
+    giftUnlockLevel: 2,
+    accentHex: '#B8E0D2',
+    vipEligible: true,
+  },
 };
 
 export const CHARACTER_LIST: CharacterDef[] = [
@@ -187,6 +207,8 @@ export const CHARACTER_LIST: CharacterDef[] = [
   CHARACTERS.kuromi,
   CHARACTERS.keropi,
   CHARACTERS.pingu,
+  CHARACTERS.pompom,
+  CHARACTERS.pochacco,
 ];
 
 export const DECOR_ITEMS: DecorItemDef[] = [
@@ -300,7 +322,7 @@ export const DEFAULT_OWNED_DECOR: DecorId[] = [
 ];
 
 export const INITIAL_SAVE_DATA: SaveData = {
-  coins: 30,
+  coins: 15,
   totalServed: 0,
   totalHearts: 0,
   highestDay: 1,
@@ -311,6 +333,12 @@ export const INITIAL_SAVE_DATA: SaveData = {
     dateKey: '',
     quests: [],
   },
+  dailyStreak: {
+    count: 1,
+    lastDateKey: '',
+    claimedToday: false,
+  },
+  secretNoteRead: false,
   unlockedRecipes: ['pastel_fresa', 'matcha_latte', 'choco_cupcake', 'leche_fresa'],
   discoveredRecipes: [],
   friendships: {
@@ -319,6 +347,8 @@ export const INITIAL_SAVE_DATA: SaveData = {
     kuromi: { points: 0, level: 1 },
     keropi: { points: 0, level: 1 },
     pingu: { points: 0, level: 1 },
+    pompom: { points: 0, level: 1 },
+    pochacco: { points: 0, level: 1 },
   },
   ownedDecor: [...DEFAULT_OWNED_DECOR],
   equippedDecor: {
@@ -356,3 +386,9 @@ export const FRIENDSHIP_PHRASES_BY_LEVEL: Record<number, string[]> = {
     '¡Mi lugar favorito!',
   ],
 };
+
+export const VIP_SURPRISE_PHRASES: string[] = [
+  '¡Combo VIP perfecto!',
+  '¡Propina doble para ti!',
+  '¡El mejor café del mundo!',
+];

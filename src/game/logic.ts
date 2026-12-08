@@ -6,6 +6,7 @@ import {
   INITIAL_SAVE_DATA,
   MILESTONES,
   RECIPES,
+  VIP_SURPRISE_PHRASES,
 } from './data';
 import {
   ActiveSessionSnapshot,
@@ -25,8 +26,8 @@ import {
 export const SAVE_STORAGE_KEY = 'kittys_sweet_cafe_save_v1';
 export const SESSION_STORAGE_KEY = 'kittys_sweet_cafe_session_v1';
 
-// Thresholds for friendship levels 1..5
-export const LEVEL_THRESHOLDS = [0, 3, 7, 12, 18];
+// Harder thresholds for friendship levels 1..5
+export const LEVEL_THRESHOLDS = [0, 5, 12, 22, 35];
 
 export function computeFriendshipLevel(points: number): number {
   let level = 1;
@@ -119,10 +120,10 @@ export function getDayConfig(day: number): DayConfig {
   return {
     day: safeDay,
     title,
-    targetOrders: 4 + (safeDay - 1) * 2,
-    patienceDecayPerTick: Math.min(1.15, 0.55 + (safeDay - 1) * 0.1),
-    spawnChance: Math.min(0.45, 0.24 + (safeDay - 1) * 0.04),
-    clearBonusCoins: 20 + safeDay * 10,
+    targetOrders: 5 + (safeDay - 1) * 2,
+    patienceDecayPerTick: Math.min(1.4, 0.68 + (safeDay - 1) * 0.12),
+    spawnChance: Math.min(0.5, 0.26 + (safeDay - 1) * 0.04),
+    clearBonusCoins: 12 + safeDay * 6,
   };
 }
 
@@ -134,8 +135,8 @@ export function getEndlessWaveConfig(servedCount: number): {
   const wave = 1 + Math.floor(Math.max(0, servedCount) / 5);
   return {
     wave,
-    patienceDecayPerTick: Math.min(1.25, 0.5 + (wave - 1) * 0.08),
-    spawnChance: Math.min(0.55, 0.25 + (wave - 1) * 0.04),
+    patienceDecayPerTick: Math.min(1.45, 0.62 + (wave - 1) * 0.1),
+    spawnChance: Math.min(0.6, 0.28 + (wave - 1) * 0.04),
   };
 }
 
@@ -148,10 +149,10 @@ export function getModePatienceAndSpawn(
   spawnChance: number;
 } {
   if (mode === 'relajado') {
-    return { patienceDecayPerTick: 0.45, spawnChance: 0.22 };
+    return { patienceDecayPerTick: 0.52, spawnChance: 0.24 };
   }
   if (mode === 'hora_pico') {
-    return { patienceDecayPerTick: 0.95, spawnChance: 0.52 };
+    return { patienceDecayPerTick: 1.15, spawnChance: 0.54 };
   }
   if (mode === 'infinito') {
     const endless = getEndlessWaveConfig(endlessServed);
@@ -258,6 +259,40 @@ export interface ServeResult {
   newlyCompletedDailyQuests: string[];
 }
 
+export function deliverVipFirstStep(
+  save: SaveData,
+  order: CustomerOrder,
+  servedRecipeId: RecipeId,
+): {
+  nextSave: SaveData;
+  updatedOrder: CustomerOrder;
+  partialCoins: number;
+} {
+  const remainingRecipeId =
+    order.recipeId === servedRecipeId && order.secondaryRecipeId
+      ? order.secondaryRecipeId
+      : order.recipeId;
+
+  const partialCoins = 4;
+  const nextSave = recordDiscoveredRecipe(
+    {
+      ...save,
+      coins: save.coins + partialCoins,
+    },
+    servedRecipeId,
+  );
+
+  const updatedOrder: CustomerOrder = {
+    ...order,
+    recipeId: remainingRecipeId,
+    secondaryRecipeId: undefined,
+    patience: Math.min(order.maxPatience, order.patience + 25),
+    mood: 'happy',
+  };
+
+  return { nextSave, updatedOrder, partialCoins };
+}
+
 export function applyOrderDelivery(
   save: SaveData,
   order: CustomerOrder,
@@ -267,12 +302,14 @@ export function applyOrderDelivery(
   const charDef = CHARACTERS[order.characterId];
   const isFavorite = charDef.favoriteRecipe === order.recipeId;
 
-  const speedBonus = order.patience >= 60 ? 5 : 0;
-  const favBonus = isFavorite ? 5 : 0;
-  const coinsEarned = recipe.rewardCoins + speedBonus + favBonus;
-  const heartsEarned = isFavorite ? 2 : 1;
+  const speedBonus = order.patience >= 75 ? 3 : 0;
+  const favBonus = isFavorite ? 3 : 0;
+  const vipBonus = order.isVip ? 8 : 0;
+  const coinsEarned = recipe.rewardCoins + speedBonus + favBonus + vipBonus;
+  const baseHeart = isFavorite && order.patience >= 50 ? 2 : 1;
+  const heartsEarned = baseHeart + (order.isVip ? 1 : 0);
 
-  const prevProgress = save.friendships[order.characterId];
+  const prevProgress = save.friendships[order.characterId] ?? { points: 0, level: 1 };
   const nextPoints = prevProgress.points + heartsEarned;
   const newLevel = computeFriendshipLevel(nextPoints);
   const leveledUp = newLevel > prevProgress.level;
@@ -317,7 +354,10 @@ export function applyOrderDelivery(
     recipe.id,
   );
 
-  const servedPhrase = pickFriendshipPhrase(newLevel, rng);
+  const servedPhrase =
+    order.isVip && rng() < 0.6
+      ? VIP_SURPRISE_PHRASES[Math.floor(rng() * VIP_SURPRISE_PHRASES.length) % VIP_SURPRISE_PHRASES.length]
+      : pickFriendshipPhrase(newLevel, rng);
 
   return {
     nextSave,
@@ -370,7 +410,7 @@ export function generateDailyQuests(
       targetId: recipeDef.id,
       target: recipeTarget,
       progress: 0,
-      rewardCoins: 25 + recipeTarget * 5,
+      rewardCoins: 14 + recipeTarget * 3,
       claimed: false,
     },
     {
@@ -383,7 +423,7 @@ export function generateDailyQuests(
       targetId: seed % 2 === 0 ? chosenChar.id : undefined,
       target: seed % 2 === 0 ? 2 : heartTarget,
       progress: 0,
-      rewardCoins: 30,
+      rewardCoins: 18,
       claimed: false,
     },
     {
@@ -392,7 +432,7 @@ export function generateDailyQuests(
       kind: 'serve_total',
       target: totalTarget,
       progress: 0,
-      rewardCoins: 40,
+      rewardCoins: 24,
       claimed: false,
     },
   ];
@@ -416,6 +456,96 @@ export function ensureTodayQuests(
       quests: generateDailyQuests(dateKey, save.unlockedRecipes),
     },
   };
+}
+
+export function getPreviousDateKey(dateKey: string): string {
+  const parts = dateKey.split('-').map((n) => Number.parseInt(n, 10));
+  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
+    return '';
+  }
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] - 1));
+  const y = dt.getUTCFullYear();
+  const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(dt.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function getDailyStreakRewardCoins(streakCount: number): number {
+  return Math.min(35, 8 + Math.max(1, Math.floor(streakCount)) * 4);
+}
+
+export function ensureDailyStreak(
+  save: SaveData,
+  dateKey: string = getTodayDateKey(),
+): SaveData {
+  const current = save.dailyStreak;
+  if (!current || !current.lastDateKey) {
+    return {
+      ...save,
+      dailyStreak: {
+        count: 1,
+        lastDateKey: dateKey,
+        claimedToday: false,
+      },
+    };
+  }
+  if (current.lastDateKey === dateKey) {
+    return save;
+  }
+  const prevKey = getPreviousDateKey(dateKey);
+  const nextCount = current.lastDateKey === prevKey ? current.count + 1 : 1;
+  return {
+    ...save,
+    dailyStreak: {
+      count: nextCount,
+      lastDateKey: dateKey,
+      claimedToday: false,
+    },
+  };
+}
+
+export function claimDailyStreakReward(
+  save: SaveData,
+): { nextSave: SaveData; claimedCoins: number } {
+  if (!save.dailyStreak || save.dailyStreak.claimedToday) {
+    return { nextSave: save, claimedCoins: 0 };
+  }
+  const claimedCoins = getDailyStreakRewardCoins(save.dailyStreak.count);
+  return {
+    nextSave: {
+      ...save,
+      coins: save.coins + claimedCoins,
+      dailyStreak: {
+        ...save.dailyStreak,
+        claimedToday: true,
+      },
+    },
+    claimedCoins,
+  };
+}
+
+export function isSecretNoteUnlocked(save: SaveData): {
+  unlocked: boolean;
+  level3FriendsCount: number;
+  targetFriends: number;
+  targetDay: number;
+} {
+  const targetFriends = 4;
+  const targetDay = 5;
+  const level3FriendsCount = CHARACTER_LIST.filter(
+    (c) => (save.friendships[c.id]?.level ?? 1) >= 3,
+  ).length;
+  return {
+    unlocked: save.highestDay >= targetDay || level3FriendsCount >= targetFriends,
+    level3FriendsCount,
+    targetFriends,
+    targetDay,
+  };
+}
+
+export function markSecretNoteRead(save: SaveData): SaveData {
+  if (save.secretNoteRead) return save;
+  return { ...save, secretNoteRead: true };
 }
 
 export function updateDailyQuestsOnDelivery(
@@ -547,20 +677,38 @@ export function createCustomerOrder(
   unlockedRecipes: RecipeId[],
   existingCharacterIds: CharacterId[],
   rng: () => number = Math.random,
+  allowVip = false,
 ): CustomerOrder {
+  const validRecipes =
+    unlockedRecipes.length > 0 ? unlockedRecipes : INITIAL_SAVE_DATA.unlockedRecipes;
+
   const candidates = CHARACTER_LIST.filter(
     (c) => !existingCharacterIds.includes(c.id),
   );
   const pool = candidates.length > 0 ? candidates : CHARACTER_LIST;
-  const chosenChar = pool[Math.floor(rng() * pool.length)];
 
-  const validRecipes = unlockedRecipes.length > 0 ? unlockedRecipes : INITIAL_SAVE_DATA.unlockedRecipes;
+  const isVip = allowVip && validRecipes.length >= 2 && rng() < 0.28;
+  const vipPool = pool.filter((c) => c.vipEligible);
+  const chosenChar =
+    isVip && vipPool.length > 0
+      ? vipPool[Math.floor(rng() * vipPool.length) % vipPool.length]
+      : pool[Math.floor(rng() * pool.length) % pool.length];
+
   // 40% chance they crave their favorite if unlocked
   const canCraveFav = validRecipes.includes(chosenChar.favoriteRecipe);
   const recipeId =
     canCraveFav && rng() < 0.4
       ? chosenChar.favoriteRecipe
-      : validRecipes[Math.floor(rng() * validRecipes.length)];
+      : validRecipes[Math.floor(rng() * validRecipes.length) % validRecipes.length];
+
+  let secondaryRecipeId: RecipeId | undefined;
+  if (isVip) {
+    const otherRecipes = validRecipes.filter((id) => id !== recipeId);
+    if (otherRecipes.length > 0) {
+      secondaryRecipeId =
+        otherRecipes[Math.floor(rng() * otherRecipes.length) % otherRecipes.length];
+    }
+  }
 
   const maxPatience = 100;
   return {
@@ -568,17 +716,22 @@ export function createCustomerOrder(
     slotIndex,
     characterId: chosenChar.id,
     recipeId,
+    secondaryRecipeId,
+    isVip: Boolean(isVip && secondaryRecipeId),
     patience: maxPatience,
     maxPatience,
     mood: 'waiting',
   };
 }
 
-export function loadSaveData(storage: Pick<Storage, 'getItem'> | null): SaveData {
-  if (!storage) return cloneInitialSave();
+export function loadSaveData(
+  storage: Pick<Storage, 'getItem'> | null,
+  dateKey: string = getTodayDateKey(),
+): SaveData {
+  if (!storage) return cloneInitialSave(dateKey);
   try {
     const raw = storage.getItem(SAVE_STORAGE_KEY);
-    if (!raw) return cloneInitialSave();
+    if (!raw) return cloneInitialSave(dateKey);
     const parsed = JSON.parse(raw) as Partial<SaveData>;
     const baseSave: SaveData = {
       coins: typeof parsed.coins === 'number' ? Math.max(0, parsed.coins) : INITIAL_SAVE_DATA.coins,
@@ -591,6 +744,15 @@ export function loadSaveData(storage: Pick<Storage, 'getItem'> | null): SaveData
       dailyQuests: parsed.dailyQuests && Array.isArray(parsed.dailyQuests.quests)
         ? parsed.dailyQuests
         : { dateKey: '', quests: [] },
+      dailyStreak:
+        parsed.dailyStreak && typeof parsed.dailyStreak.count === 'number'
+          ? {
+              count: Math.max(1, parsed.dailyStreak.count),
+              lastDateKey: typeof parsed.dailyStreak.lastDateKey === 'string' ? parsed.dailyStreak.lastDateKey : '',
+              claimedToday: Boolean(parsed.dailyStreak.claimedToday),
+            }
+          : { ...INITIAL_SAVE_DATA.dailyStreak },
+      secretNoteRead: Boolean(parsed.secretNoteRead),
       unlockedRecipes: Array.isArray(parsed.unlockedRecipes) && parsed.unlockedRecipes.length > 0
         ? parsed.unlockedRecipes
         : [...INITIAL_SAVE_DATA.unlockedRecipes],
@@ -603,6 +765,8 @@ export function loadSaveData(storage: Pick<Storage, 'getItem'> | null): SaveData
         kuromi: parsed.friendships?.kuromi ?? { points: 0, level: 1 },
         keropi: parsed.friendships?.keropi ?? { points: 0, level: 1 },
         pingu: parsed.friendships?.pingu ?? { points: 0, level: 1 },
+        pompom: parsed.friendships?.pompom ?? { points: 0, level: 1 },
+        pochacco: parsed.friendships?.pochacco ?? { points: 0, level: 1 },
       },
       ownedDecor: Array.isArray(parsed.ownedDecor) && parsed.ownedDecor.length > 0
         ? parsed.ownedDecor
@@ -615,9 +779,9 @@ export function loadSaveData(storage: Pick<Storage, 'getItem'> | null): SaveData
       },
       muted: Boolean(parsed.muted),
     };
-    return ensureTodayQuests(baseSave);
+    return ensureDailyStreak(ensureTodayQuests(baseSave, dateKey), dateKey);
   } catch {
-    return cloneInitialSave();
+    return cloneInitialSave(dateKey);
   }
 }
 
@@ -633,21 +797,30 @@ export function persistSaveData(
   }
 }
 
-function cloneInitialSave(): SaveData {
-  return ensureTodayQuests({
-    ...INITIAL_SAVE_DATA,
-    unlockedRecipes: [...INITIAL_SAVE_DATA.unlockedRecipes],
-    discoveredRecipes: [...INITIAL_SAVE_DATA.discoveredRecipes],
-    friendships: {
-      mimi: { ...INITIAL_SAVE_DATA.friendships.mimi },
-      pochin: { ...INITIAL_SAVE_DATA.friendships.pochin },
-      kuromi: { ...INITIAL_SAVE_DATA.friendships.kuromi },
-      keropi: { ...INITIAL_SAVE_DATA.friendships.keropi },
-      pingu: { ...INITIAL_SAVE_DATA.friendships.pingu },
-    },
-    ownedDecor: [...INITIAL_SAVE_DATA.ownedDecor],
-    equippedDecor: { ...INITIAL_SAVE_DATA.equippedDecor },
-  });
+function cloneInitialSave(dateKey: string = getTodayDateKey()): SaveData {
+  return ensureDailyStreak(
+    ensureTodayQuests(
+      {
+        ...INITIAL_SAVE_DATA,
+        dailyStreak: { ...INITIAL_SAVE_DATA.dailyStreak },
+        unlockedRecipes: [...INITIAL_SAVE_DATA.unlockedRecipes],
+        discoveredRecipes: [...INITIAL_SAVE_DATA.discoveredRecipes],
+        friendships: {
+          mimi: { ...INITIAL_SAVE_DATA.friendships.mimi },
+          pochin: { ...INITIAL_SAVE_DATA.friendships.pochin },
+          kuromi: { ...INITIAL_SAVE_DATA.friendships.kuromi },
+          keropi: { ...INITIAL_SAVE_DATA.friendships.keropi },
+          pingu: { ...INITIAL_SAVE_DATA.friendships.pingu },
+          pompom: { ...INITIAL_SAVE_DATA.friendships.pompom },
+          pochacco: { ...INITIAL_SAVE_DATA.friendships.pochacco },
+        },
+        ownedDecor: [...INITIAL_SAVE_DATA.ownedDecor],
+        equippedDecor: { ...INITIAL_SAVE_DATA.equippedDecor },
+      },
+      dateKey,
+    ),
+    dateKey,
+  );
 }
 
 export function persistActiveSession(
@@ -721,7 +894,7 @@ export function resetAllGameData(
       // Ignore storage errors
     }
   }
-  const fresh = ensureTodayQuests(cloneInitialSave(), dateKey);
+  const fresh = cloneInitialSave(dateKey);
   persistSaveData(storage, fresh);
   return fresh;
 }

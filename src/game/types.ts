@@ -28,7 +28,14 @@ export type RecipeId =
   | 'mousse_choco'
   | 'helado_fresa';
 
-export type CharacterId = 'mimi' | 'pochin' | 'kuromi' | 'keropi' | 'pingu';
+export type CharacterId =
+  | 'mimi'
+  | 'pochin'
+  | 'kuromi'
+  | 'keropi'
+  | 'pingu'
+  | 'pompom'
+  | 'pochacco';
 
 export type DecorCategory = 'wallpaper' | 'plant' | 'table' | 'music';
 
@@ -63,6 +70,7 @@ export interface CharacterDef {
   giftName: string;
   giftUnlockLevel: number;
   accentHex: string;
+  vipEligible?: boolean;
 }
 
 export interface DecorItemDef {
@@ -91,6 +99,8 @@ export interface CustomerOrder {
   slotIndex: number;
   characterId: CharacterId;
   recipeId: RecipeId;
+  secondaryRecipeId?: RecipeId;
+  isVip?: boolean;
   patience: number; // 0..100
   maxPatience: number;
   mood: 'happy' | 'waiting' | 'served';
@@ -127,6 +137,12 @@ export interface DailyQuestState {
   quests: DailyQuestItem[];
 }
 
+export interface DailyStreakState {
+  count: number;
+  lastDateKey: string;
+  claimedToday: boolean;
+}
+
 export interface ActiveSessionSnapshot {
   mode: GameMode;
   currentDay: number;
@@ -152,6 +168,8 @@ export interface SaveData {
   bestEndlessServed: number;
   claimedMilestones: string[];
   dailyQuests: DailyQuestState;
+  dailyStreak: DailyStreakState;
+  secretNoteRead: boolean;
   unlockedRecipes: RecipeId[];
   discoveredRecipes: RecipeId[];
   friendships: Record<CharacterId, FriendshipProgress>;

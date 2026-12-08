@@ -218,7 +218,11 @@ export const GiftBadgeIcon: React.FC<{
           ? '#C8A2FF'
           : characterId === 'keropi'
             ? '#74C69D'
-            : '#9CC7FF'
+            : characterId === 'pompom'
+              ? '#FFD166'
+              : characterId === 'pochacco'
+                ? '#B8E0D2'
+                : '#9CC7FF'
     : '#E5DCD5';
 
   return (

@@ -1,5 +1,16 @@
 import React from 'react';
-import { BookOpen, CalendarDays, Play, RotateCcw, Trophy, Users, Volume2, VolumeX } from 'lucide-react';
+import {
+  BookOpen,
+  CalendarDays,
+  Flame,
+  Mail,
+  Play,
+  RotateCcw,
+  Trophy,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { ActiveSessionSnapshot, CollectionTab, GameMode } from '../game/types';
 import { KittyChefSvg } from './svg/Characters';
 import { GoldenBowIcon, HeartIcon, RecipeIcon } from './svg/FoodAndItems';
@@ -9,6 +20,9 @@ interface TitleScreenProps {
   totalCoins: number;
   totalServed: number;
   highestDay: number;
+  streakCount: number;
+  secretUnlocked: boolean;
+  secretUnread: boolean;
   bestRushServed: number;
   bestEndlessServed: number;
   readyDailyCount: number;
@@ -19,6 +33,7 @@ interface TitleScreenProps {
   selectedMode: GameMode;
   onSelectMode: (mode: GameMode) => void;
   onOpenCollection: (tab: CollectionTab) => void;
+  onOpenSecretNote: () => void;
   onResumeSession: () => void;
   onRequestReset: () => void;
   onStart: () => void;
@@ -57,6 +72,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   totalCoins,
   totalServed,
   highestDay,
+  streakCount,
+  secretUnlocked,
+  secretUnread,
   bestRushServed,
   bestEndlessServed,
   readyDailyCount,
@@ -67,6 +85,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   selectedMode,
   onSelectMode,
   onOpenCollection,
+  onOpenSecretNote,
   onResumeSession,
   onRequestReset,
   onStart,
@@ -107,41 +126,65 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         ))}
       </div>
 
-      {/* Top stats & mute */}
-      <div className="relative z-10 mt-5 flex w-full max-w-md items-center justify-between">
-        <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-[#5C4033] sm:text-sm">
+      {/* Top stats, surprise letter & mute */}
+      <div className="relative z-10 mt-5 flex w-full max-w-md items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 text-xs font-extrabold text-[#5C4033] sm:text-sm">
           <span className="flex items-center gap-1 tabular-nums">
             <GoldenBowIcon className="h-5 w-5" />
             {totalCoins}
           </span>
           <span aria-hidden="true" className="text-[#8B6554]">·</span>
           <span className="tabular-nums">Día {highestDay}</span>
+          <span aria-hidden="true" className="text-[#8B6554]">·</span>
+          <span
+            className="flex items-center gap-0.5 tabular-nums text-[#E0284F]"
+            title={`Racha diaria: ${streakCount} días`}
+          >
+            <Flame className="h-3.5 w-3.5 shrink-0" />
+            {streakCount}d
+          </span>
           {(bestRushServed > 0 || bestEndlessServed > 0) && (
             <>
               <span aria-hidden="true" className="text-[#8B6554]">·</span>
               <span className="flex items-center gap-1 tabular-nums">
                 <HeartIcon className="h-3.5 w-3.5" />
-                Récord {Math.max(bestRushServed, bestEndlessServed)}
+                {Math.max(bestRushServed, bestEndlessServed)}
               </span>
             </>
           )}
           {bestRushServed === 0 && bestEndlessServed === 0 && totalServed > 0 && (
             <>
               <span aria-hidden="true" className="text-[#8B6554]">·</span>
-              <span className="tabular-nums">{totalServed} pedidos</span>
+              <span className="tabular-nums">{totalServed} ped.</span>
             </>
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onToggleMute}
-          aria-label={muted ? 'Activar sonido' : 'Silenciar sonido'}
-          className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-2xl border-[2.5px] border-[#5C4033] bg-[#FFFDD0] px-3 py-2 text-xs font-extrabold text-[#5C4033] shadow-[0_3px_0_#5C4033] transition-transform active:translate-y-0.5 active:shadow-none"
-        >
-          {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-          <span>{muted ? 'Silencio' : 'Sonido'}</span>
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onOpenSecretNote}
+            aria-label="Abrir carta sorpresa"
+            className={`relative flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl border-[2.5px] border-[#5C4033] px-2.5 shadow-[0_3px_0_#5C4033] transition-transform active:translate-y-0.5 active:shadow-none ${
+              secretUnlocked ? 'bg-[#FFD166] text-[#5C4033]' : 'bg-[#FFF9F2] text-[#8B6554]'
+            }`}
+          >
+            <Mail className="h-4 w-4" />
+            {secretUnread && (
+              <span className="absolute -top-1 -right-1 h-3 w-3 rounded-full border-2 border-[#5C4033] bg-[#E0284F]" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleMute}
+            aria-label={muted ? 'Activar sonido' : 'Silenciar sonido'}
+            className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center gap-1.5 rounded-2xl border-[2.5px] border-[#5C4033] bg-[#FFFDD0] px-3 py-2 text-xs font-extrabold text-[#5C4033] shadow-[0_3px_0_#5C4033] transition-transform active:translate-y-0.5 active:shadow-none"
+          >
+            {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+            <span>{muted ? 'Silencio' : 'Sonido'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Center Hero Showcase Card */}

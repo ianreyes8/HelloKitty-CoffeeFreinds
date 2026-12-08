@@ -166,9 +166,16 @@ export const CafeScene: React.FC<CafeSceneProps> = ({
 
           const charDef = CHARACTERS[order.characterId];
           const recipeDef = RECIPES.find((r) => r.id === order.recipeId) ?? RECIPES[0];
+          const secondaryDef = order.secondaryRecipeId
+            ? RECIPES.find((r) => r.id === order.secondaryRecipeId)
+            : undefined;
           const canReceiveCrafted =
-            craftedRecipe !== null && craftedRecipe.id === order.recipeId;
-          const isFav = charDef.favoriteRecipe === order.recipeId;
+            craftedRecipe !== null &&
+            (craftedRecipe.id === order.recipeId ||
+              craftedRecipe.id === order.secondaryRecipeId);
+          const isFav =
+            charDef.favoriteRecipe === order.recipeId ||
+            charDef.favoriteRecipe === order.secondaryRecipeId;
           const patiencePct = Math.max(0, Math.min(100, (order.patience / order.maxPatience) * 100));
           const barColor =
             patiencePct > 55 ? '#74C69D' : patiencePct > 25 ? '#FFD166' : '#FF5C8A';
@@ -188,10 +195,12 @@ export const CafeScene: React.FC<CafeSceneProps> = ({
                     +{rw.coins}
                     <GoldenBowIcon className="h-3.5 w-3.5" />
                   </span>
-                  <span className="flex items-center gap-0.5 tabular-nums text-[#E0284F]">
-                    +{rw.hearts}
-                    <HeartIcon className="h-3.5 w-3.5" />
-                  </span>
+                  {rw.hearts > 0 && (
+                    <span className="flex items-center gap-0.5 tabular-nums text-[#E0284F]">
+                      +{rw.hearts}
+                      <HeartIcon className="h-3.5 w-3.5" />
+                    </span>
+                  )}
                 </div>
               ))}
 
@@ -214,21 +223,44 @@ export const CafeScene: React.FC<CafeSceneProps> = ({
                 <button
                   type="button"
                   onClick={() => onServeCustomer(order.instanceId)}
-                  aria-label={`Pedido de ${charDef.name}: ${recipeDef.name}${canReceiveCrafted ? ' (Tocar para entregar)' : ''}`}
+                  aria-label={`Pedido${order.isVip ? ' VIP' : ''} de ${charDef.name}: ${recipeDef.name}${secondaryDef ? ` + ${secondaryDef.name}` : ''}${canReceiveCrafted ? ' (Tocar para entregar)' : ''}`}
                   className={`group relative mb-1 flex flex-col items-center rounded-2xl border-[2.5px] px-2 py-1.5 transition-transform animate-kawaii-pop ${
                     canReceiveCrafted
                       ? 'border-[#E0284F] bg-[#FFFDD0] ring-2 ring-[#FF9EB5] scale-105 cursor-pointer shadow-[0_3px_0_#E0284F]'
-                      : 'border-[#5C4033] bg-white shadow-[0_2px_0_#5C4033]'
+                      : order.isVip
+                        ? 'border-[#B45309] bg-[#FFFBEB] shadow-[0_2px_0_#B45309]'
+                        : 'border-[#5C4033] bg-white shadow-[0_2px_0_#5C4033]'
                   }`}
                 >
-                  <div className="flex items-center gap-1">
-                    <RecipeIcon id={recipeDef.id} className="h-8 w-8 sm:h-10 sm:w-10" />
+                  {order.isVip && (
+                    <span className="-mt-3 mb-0.5 rounded-md border border-[#5C4033] bg-[#FFD166] px-1.5 py-0.2 text-[9px] font-black tracking-wide text-[#5C4033]">
+                      ★ VIP {secondaryDef ? 'COMBO' : ''}
+                    </span>
+                  )}
+                  <div className="flex items-center gap-0.5">
+                    <RecipeIcon
+                      id={recipeDef.id}
+                      className={secondaryDef ? 'h-7 w-7 sm:h-8 sm:w-8' : 'h-8 w-8 sm:h-10 sm:w-10'}
+                    />
+                    {secondaryDef && (
+                      <>
+                        <span className="text-[10px] font-black text-[#8B6554]">+</span>
+                        <RecipeIcon
+                          id={secondaryDef.id}
+                          className="h-7 w-7 sm:h-8 sm:w-8"
+                        />
+                      </>
+                    )}
                     {isFav && (
                       <HeartIcon className="h-3.5 w-3.5 shrink-0" />
                     )}
                   </div>
-                  <span className="max-w-[92px] truncate text-[10px] font-extrabold text-[#5C4033] sm:text-xs">
-                    {canReceiveCrafted ? '¡Entregar!' : recipeDef.name}
+                  <span className="max-w-[96px] truncate text-[10px] font-extrabold text-[#5C4033] sm:text-xs">
+                    {canReceiveCrafted
+                      ? '¡Entregar!'
+                      : secondaryDef
+                        ? 'Combo x2'
+                        : recipeDef.name}
                   </span>
 
                   {/* Patience Bar */}

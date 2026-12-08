@@ -530,6 +530,179 @@ export const CustomerSvg: React.FC<CustomerSvgProps> = ({
     );
   }
 
+  if (characterId === 'pompom') {
+    // Pompompurin: golden-yellow chubby puppy with iconic brown beret & caramel outfit
+    return (
+      <svg viewBox="0 0 110 110" className={className} fill="none" aria-hidden="true">
+        {/* Floppy golden-yellow puppy ears */}
+        <path
+          d="M32 48 C17 49, 14 68, 22 75 C29 80, 35 67, 36 55 Z"
+          fill="#FFE28A"
+          stroke="#5C4033"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M78 48 C93 49, 96 68, 88 75 C81 80, 75 67, 74 55 Z"
+          fill="#FFE28A"
+          stroke="#5C4033"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        {/* Body + soft caramel café apron */}
+        <path
+          d="M35 84 C35 73, 75 73, 75 84 L79 104 C79 106, 31 106, 31 104 Z"
+          fill="#FFE28A"
+          stroke="#5C4033"
+          strokeWidth="3"
+        />
+        <path
+          d="M42 82 L68 82 L71 104 L39 104 Z"
+          fill="#FFFDD0"
+          stroke="#5C4033"
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M47 78 Q55 85 63 78"
+          stroke="#7F4F24"
+          strokeWidth="3"
+          strokeLinecap="round"
+        />
+        {/* Chubby butter-yellow head */}
+        <ellipse
+          cx="55"
+          cy="58"
+          rx="27"
+          ry="23"
+          fill="#FFE28A"
+          stroke="#5C4033"
+          strokeWidth="3.2"
+        />
+        {/* Signature dark-brown Pompompurin beret */}
+        <path
+          d="M35 39 C35 28, 75 28, 75 39 C75 43, 35 43, 35 39 Z"
+          fill="#7F4F24"
+          stroke="#5C4033"
+          strokeWidth="2.8"
+          strokeLinejoin="round"
+        />
+        <rect
+          x="53"
+          y="25"
+          width="4"
+          height="6"
+          rx="2"
+          fill="#7F4F24"
+          stroke="#5C4033"
+          strokeWidth="2"
+        />
+        {/* Eyes */}
+        {happy ? (
+          <>
+            <path d="M42 56 Q45.5 52 49 56" stroke="#5C4033" strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M61 56 Q64.5 52 68 56" stroke="#5C4033" strokeWidth="2.6" strokeLinecap="round" />
+          </>
+        ) : (
+          <>
+            <circle cx="45.5" cy="56" r="2.9" fill="#5C4033" />
+            <circle cx="64.5" cy="56" r="2.9" fill="#5C4033" />
+          </>
+        )}
+        {/* Rosy cheeks */}
+        <ellipse cx="38" cy="62" rx="4.4" ry="2.5" fill="#FFB3C6" opacity="0.85" />
+        <ellipse cx="72" cy="62" rx="4.4" ry="2.5" fill="#FFB3C6" opacity="0.85" />
+        {/* Tiny brown nose + 'w' smile */}
+        <ellipse cx="55" cy="58" rx="3.1" ry="2.2" fill="#5C4033" />
+        <path
+          d="M49 62 Q52 66 55 61.5 Q58 66 61 62"
+          stroke="#5C4033"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    );
+  }
+
+  if (characterId === 'pochacco') {
+    // Pochacco: fluffy white puppy with floppy black ears, hair tufts & sporty red/mint vest
+    return (
+      <svg viewBox="0 0 110 110" className={className} fill="none" aria-hidden="true">
+        {/* Floppy black puppy ears */}
+        <path
+          d="M32 45 C14 44, 11 66, 20 73 C27 77, 34 64, 34 52 Z"
+          fill="#2E2532"
+          stroke="#1F1722"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M78 45 C96 44, 99 66, 90 73 C83 77, 76 64, 76 52 Z"
+          fill="#2E2532"
+          stroke="#1F1722"
+          strokeWidth="3"
+          strokeLinejoin="round"
+        />
+        {/* Body + mint & cherry sporty café vest */}
+        <path
+          d="M36 84 C36 73, 74 73, 74 84 L77 104 C77 106, 33 106, 33 104 Z"
+          fill="#B8E0D2"
+          stroke="#5C4033"
+          strokeWidth="3"
+        />
+        <path
+          d="M45 78 L55 89 L65 78"
+          fill="#E0284F"
+          stroke="#5C4033"
+          strokeWidth="2.2"
+          strokeLinejoin="round"
+        />
+        {/* Fluffy white head */}
+        <ellipse
+          cx="55"
+          cy="56"
+          rx="25.5"
+          ry="22.5"
+          fill="#FFFFFF"
+          stroke="#5C4033"
+          strokeWidth="3.2"
+        />
+        {/* Iconic 3 black hair tufts on top */}
+        <path
+          d="M48 34 C46 27, 51 26, 53 33 C54 24, 59 24, 58 33 C62 27, 65 30, 61 35"
+          stroke="#2E2532"
+          strokeWidth="3.2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {/* Eyes */}
+        {happy ? (
+          <>
+            <path d="M42 54 Q45.5 50 49 54" stroke="#2E2532" strokeWidth="2.6" strokeLinecap="round" />
+            <path d="M61 54 Q64.5 50 68 54" stroke="#2E2532" strokeWidth="2.6" strokeLinecap="round" />
+          </>
+        ) : (
+          <>
+            <circle cx="45.5" cy="54" r="2.8" fill="#2E2532" />
+            <circle cx="64.5" cy="54" r="2.8" fill="#2E2532" />
+          </>
+        )}
+        {/* Rosy cheeks */}
+        <ellipse cx="38" cy="60" rx="4.2" ry="2.4" fill="#FFB3C6" opacity="0.85" />
+        <ellipse cx="72" cy="60" rx="4.2" ry="2.4" fill="#FFB3C6" opacity="0.85" />
+        {/* Round black puppy nose & happy smile */}
+        <ellipse cx="55" cy="57" rx="3.4" ry="2.5" fill="#2E2532" />
+        <path
+          d="M50 63 Q55 67 60 63"
+          stroke="#5C4033"
+          strokeWidth="2.2"
+          strokeLinecap="round"
+        />
+      </svg>
+    );
+  }
+
   // Tuxedosam: classic pastel blue penguin with sailor cap & red bow tie
   return (
     <svg viewBox="0 0 110 110" className={className} fill="none" aria-hidden="true">

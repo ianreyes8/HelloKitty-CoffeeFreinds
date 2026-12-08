@@ -1,20 +1,25 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { FRIENDSHIP_PHRASES_BY_LEVEL, INITIAL_SAVE_DATA, RECIPES } from './data';
+import { CHARACTER_LIST, FRIENDSHIP_PHRASES_BY_LEVEL, INITIAL_SAVE_DATA, RECIPES } from './data';
 import {
   applyOrderDelivery,
   claimDailyQuestReward,
+  claimDailyStreakReward,
   claimMilestoneReward,
   clearActiveSession,
   computeFriendshipLevel,
   createCustomerOrder,
+  deliverVipFirstStep,
+  ensureDailyStreak,
   ensureTodayQuests,
   evaluateIngredientSequence,
   generateDailyQuests,
   getDayConfig,
   getEndlessWaveConfig,
+  isSecretNoteUnlocked,
   loadActiveSession,
   loadSaveData,
+  markSecretNoteRead,
   persistActiveSession,
   persistSaveData,
   pickFriendshipPhrase,
@@ -54,20 +59,20 @@ test('all 8 recipes are uniquely and prefix-free matchable', () => {
 test('getDayConfig scales targetOrders and bonus coins cleanly per day', () => {
   const d1 = getDayConfig(1);
   const d3 = getDayConfig(3);
-  assert.equal(d1.targetOrders, 4);
-  assert.equal(d3.targetOrders, 8);
+  assert.equal(d1.targetOrders, 5);
+  assert.equal(d3.targetOrders, 9);
   assert.ok(d3.clearBonusCoins > d1.clearBonusCoins);
 });
 
 test('claimMilestoneReward awards coins once when target is met', () => {
   const save = { ...freshSave(), totalServed: 5 };
   const first = claimMilestoneReward(save, 'serve_5');
-  assert.equal(first.claimedCoins, 25);
-  assert.equal(first.nextSave.coins, 55);
+  assert.equal(first.claimedCoins, 15);
+  assert.equal(first.nextSave.coins, 30); // 15 starting + 15 reward
 
   const second = claimMilestoneReward(first.nextSave, 'serve_5');
   assert.equal(second.claimedCoins, 0);
-  assert.equal(second.nextSave.coins, 55);
+  assert.equal(second.nextSave.coins, 30);
 });
 
 test('evaluateIngredientSequence matches exact starter recipes and partial prefixes', () => {
@@ -97,9 +102,9 @@ test('evaluateIngredientSequence matches exact starter recipes and partial prefi
   assert.equal(invalid.status, 'invalid');
 });
 
-test('applyOrderDelivery awards coins, favorite bonus, friendship level-up, gift, and recipe unlock', () => {
+test('applyOrderDelivery awards harder coins, favorite bonus, friendship level-up, gift, and recipe unlock', () => {
   let save = freshSave();
-  // Deliver Mimi's favorite (pastel_fresa -> +2 hearts each time). Two deliveries reach 4 points -> Level 2 (threshold 3)
+  // Deliver Mimi's favorite (pastel_fresa -> +2 hearts when patience >= 50). Three deliveries reach 6 points -> Level 2 (threshold 5)
   const order: CustomerOrder = {
     instanceId: 'test_1',
     slotIndex: 0,
@@ -113,18 +118,22 @@ test('applyOrderDelivery awards coins, favorite bonus, friendship level-up, gift
   const first = applyOrderDelivery(save, order, () => 0);
   assert.equal(first.isFavorite, true);
   assert.equal(first.heartsEarned, 2);
-  assert.equal(first.coinsEarned, 30); // 20 base + 5 speed + 5 fav
+  assert.equal(first.coinsEarned, 18); // 12 base + 3 speed + 3 fav
   assert.equal(first.leveledUp, false);
   assert.ok(FRIENDSHIP_PHRASES_BY_LEVEL[1].includes(first.servedPhrase));
   save = first.nextSave;
 
   const second = applyOrderDelivery(save, order, () => 0);
-  assert.equal(second.leveledUp, true);
-  assert.equal(second.newLevel, 2);
-  assert.equal(second.unlockedGift, 'Lazo de Fresa');
-  assert.ok(second.nextSave.unlockedRecipes.includes('tarta_choco'));
-  assert.equal(second.newlyUnlockedRecipes[0].id, 'tarta_choco');
-  assert.ok(FRIENDSHIP_PHRASES_BY_LEVEL[2].includes(second.servedPhrase));
+  assert.equal(second.leveledUp, false);
+  save = second.nextSave;
+
+  const third = applyOrderDelivery(save, order, () => 0);
+  assert.equal(third.leveledUp, true);
+  assert.equal(third.newLevel, 2);
+  assert.equal(third.unlockedGift, 'Lazo de Fresa');
+  assert.ok(third.nextSave.unlockedRecipes.includes('tarta_choco'));
+  assert.equal(third.newlyUnlockedRecipes[0].id, 'tarta_choco');
+  assert.ok(FRIENDSHIP_PHRASES_BY_LEVEL[2].includes(third.servedPhrase));
 });
 
 test('pickFriendshipPhrase returns tier-appropriate Spanish messages', () => {
@@ -134,20 +143,28 @@ test('pickFriendshipPhrase returns tier-appropriate Spanish messages', () => {
   assert.equal(pickFriendshipPhrase(5, () => 0), FRIENDSHIP_PHRASES_BY_LEVEL[4][0]);
 });
 
-test('computeFriendshipLevel respects level thresholds', () => {
+test('computeFriendshipLevel respects harder level thresholds', () => {
   assert.equal(computeFriendshipLevel(0), 1);
-  assert.equal(computeFriendshipLevel(2), 1);
-  assert.equal(computeFriendshipLevel(3), 2);
-  assert.equal(computeFriendshipLevel(7), 3);
-  assert.equal(computeFriendshipLevel(12), 4);
-  assert.equal(computeFriendshipLevel(18), 5);
+  assert.equal(computeFriendshipLevel(4), 1);
+  assert.equal(computeFriendshipLevel(5), 2);
+  assert.equal(computeFriendshipLevel(12), 3);
+  assert.equal(computeFriendshipLevel(22), 4);
+  assert.equal(computeFriendshipLevel(35), 5);
 });
 
-test('purchaseOrEquipDecor handles buying, equipping, and insufficient coins', () => {
-  let save = freshSave(); // starts with 30 coins
+test('purchaseOrEquipDecor handles buying, equipping, insufficient coins, and storage persistence', () => {
+  const map = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      map.set(k, v);
+    },
+  };
+
+  let save = freshSave(); // starts with 15 coins
   const fail = purchaseOrEquipDecor(save, 'cielo'); // costs 45
   assert.equal(fail.action, 'insufficient_coins');
-  assert.equal(fail.nextSave.coins, 30);
+  assert.equal(fail.nextSave.coins, 15);
 
   save = { ...save, coins: 100 };
   const buy = purchaseOrEquipDecor(save, 'cielo');
@@ -156,22 +173,52 @@ test('purchaseOrEquipDecor handles buying, equipping, and insufficient coins', (
   assert.equal(buy.nextSave.equippedDecor.wallpaper, 'cielo');
   assert.ok(buy.nextSave.ownedDecor.includes('cielo'));
 
-  const reequip = purchaseOrEquipDecor(buy.nextSave, 'rosa');
+  persistSaveData(mockStorage, buy.nextSave);
+  const reloaded = loadSaveData(mockStorage);
+  assert.equal(reloaded.coins, 55);
+  assert.equal(reloaded.equippedDecor.wallpaper, 'cielo');
+  assert.ok(reloaded.ownedDecor.includes('cielo'));
+
+  const reequip = purchaseOrEquipDecor(reloaded, 'rosa');
   assert.equal(reequip.action, 'equipped');
   assert.equal(reequip.nextSave.coins, 55);
   assert.equal(reequip.nextSave.equippedDecor.wallpaper, 'rosa');
 });
 
-test('createCustomerOrder avoids duplicate characters when possible and uses unlocked recipes', () => {
-  const order = createCustomerOrder(
+test('createCustomerOrder includes Pompompurin & Pochacco and creates VIP 2-dessert combos', () => {
+  assert.ok(CHARACTER_LIST.some((c) => c.id === 'pompom'));
+  assert.ok(CHARACTER_LIST.some((c) => c.id === 'pochacco'));
+
+  const single = createCustomerOrder(
     1,
     ['matcha_latte'],
-    ['mimi', 'pochin', 'keropi', 'pingu'],
+    ['mimi', 'pochin', 'keropi', 'pingu', 'pompom', 'pochacco'],
     () => 0.5,
   );
-  assert.equal(order.characterId, 'kuromi');
-  assert.equal(order.recipeId, 'matcha_latte');
-  assert.equal(order.slotIndex, 1);
+  assert.equal(single.characterId, 'kuromi');
+  assert.equal(single.recipeId, 'matcha_latte');
+  assert.equal(single.slotIndex, 1);
+  assert.equal(single.isVip, false);
+
+  const vip = createCustomerOrder(
+    0,
+    ['pastel_fresa', 'matcha_latte'],
+    ['mimi', 'pochin'],
+    () => 0.1,
+    true,
+  );
+  assert.equal(vip.isVip, true);
+  assert.ok(vip.characterId === 'pompom' || vip.characterId === 'pochacco');
+  assert.ok(vip.secondaryRecipeId && vip.secondaryRecipeId !== vip.recipeId);
+
+  const step1 = deliverVipFirstStep(freshSave(), vip, vip.recipeId);
+  assert.equal(step1.partialCoins, 4);
+  assert.equal(step1.updatedOrder.secondaryRecipeId, undefined);
+  assert.equal(step1.updatedOrder.recipeId, vip.secondaryRecipeId);
+
+  const step2 = applyOrderDelivery(step1.nextSave, step1.updatedOrder, () => 0.9);
+  assert.ok(step2.coinsEarned >= 16); // includes +8 VIP bonus
+  assert.ok(step2.heartsEarned >= 2); // includes +1 VIP heart
 });
 
 test('save and load roundtrip preserves coins and equipped decor', () => {
@@ -313,4 +360,46 @@ test('active session autosaves and resetAllGameData wipes progress back to zero'
   assert.equal(loadSaveData(mockStorage).coins, INITIAL_SAVE_DATA.coins);
 
   clearActiveSession(mockStorage);
+});
+
+test('daily streak increments on consecutive days, resets after missed day, and claims once', () => {
+  let save = ensureDailyStreak(freshSave(), '2026-12-07');
+  assert.equal(save.dailyStreak.count, 1);
+  assert.equal(save.dailyStreak.claimedToday, false);
+
+  const claim1 = claimDailyStreakReward(save);
+  assert.equal(claim1.claimedCoins, 12);
+  assert.equal(claim1.nextSave.dailyStreak.claimedToday, true);
+
+  const claimAgain = claimDailyStreakReward(claim1.nextSave);
+  assert.equal(claimAgain.claimedCoins, 0);
+
+  const day2 = ensureDailyStreak(claim1.nextSave, '2026-12-08');
+  assert.equal(day2.dailyStreak.count, 2);
+  assert.equal(day2.dailyStreak.claimedToday, false);
+
+  const missed = ensureDailyStreak(day2, '2026-12-10');
+  assert.equal(missed.dailyStreak.count, 1);
+  assert.equal(missed.dailyStreak.claimedToday, false);
+});
+
+test('secret surprise note unlocks at Day 5 or 4 level-3 friends and marks read', () => {
+  const locked = freshSave();
+  assert.equal(isSecretNoteUnlocked(locked).unlocked, false);
+
+  const byDay = { ...locked, highestDay: 5 };
+  assert.equal(isSecretNoteUnlocked(byDay).unlocked, true);
+
+  const byFriends: SaveData = {
+    ...locked,
+    friendships: {
+      ...locked.friendships,
+      mimi: { points: 12, level: 3 },
+      pochin: { points: 12, level: 3 },
+      pompom: { points: 12, level: 3 },
+      pochacco: { points: 12, level: 3 },
+    },
+  };
+  assert.equal(isSecretNoteUnlocked(byFriends).unlocked, true);
+  assert.equal(markSecretNoteRead(byFriends).secretNoteRead, true);
 });
