@@ -2,6 +2,7 @@ import {
   CHARACTERS,
   CHARACTER_LIST,
   DECOR_ITEMS,
+  DEFAULT_OWNED_DECOR,
   FRIENDSHIP_PHRASES_BY_LEVEL,
   INITIAL_SAVE_DATA,
   MILESTONES,
@@ -640,11 +641,12 @@ export function purchaseOrEquipDecor(
     return { nextSave: save, action: 'insufficient_coins' };
   }
 
-  const isOwned = save.ownedDecor.includes(decorId);
-  if (isOwned) {
+  const ownedSet = new Set<DecorId>([...DEFAULT_OWNED_DECOR, ...save.ownedDecor]);
+  if (ownedSet.has(decorId)) {
     return {
       nextSave: {
         ...save,
+        ownedDecor: Array.from(ownedSet),
         equippedDecor: {
           ...save.equippedDecor,
           [item.category]: item.id,
@@ -658,11 +660,12 @@ export function purchaseOrEquipDecor(
     return { nextSave: save, action: 'insufficient_coins' };
   }
 
+  ownedSet.add(decorId);
   return {
     nextSave: {
       ...save,
       coins: save.coins - item.price,
-      ownedDecor: [...save.ownedDecor, decorId],
+      ownedDecor: Array.from(ownedSet),
       equippedDecor: {
         ...save.equippedDecor,
         [item.category]: item.id,
@@ -768,15 +771,40 @@ export function loadSaveData(
         pompom: parsed.friendships?.pompom ?? { points: 0, level: 1 },
         pochacco: parsed.friendships?.pochacco ?? { points: 0, level: 1 },
       },
-      ownedDecor: Array.isArray(parsed.ownedDecor) && parsed.ownedDecor.length > 0
-        ? parsed.ownedDecor
-        : [...INITIAL_SAVE_DATA.ownedDecor],
-      equippedDecor: {
-        wallpaper: parsed.equippedDecor?.wallpaper ?? 'rosa',
-        plant: parsed.equippedDecor?.plant ?? 'ninguna',
-        table: parsed.equippedDecor?.table ?? 'madera',
-        music: parsed.equippedDecor?.music ?? 'clasica',
-      },
+      ownedDecor: (() => {
+        const validIds = new Set<DecorId>(DECOR_ITEMS.map((d) => d.id));
+        const rawOwned = Array.isArray(parsed.ownedDecor)
+          ? parsed.ownedDecor.filter((id): id is DecorId => validIds.has(id))
+          : [];
+        return Array.from(new Set<DecorId>([...DEFAULT_OWNED_DECOR, ...rawOwned]));
+      })(),
+      equippedDecor: (() => {
+        const isCat = (id: DecorId | undefined, cat: (typeof DECOR_ITEMS)[number]['category']) =>
+          Boolean(id && DECOR_ITEMS.some((d) => d.id === id && d.category === cat));
+        return {
+          theme: (isCat(parsed.equippedDecor?.theme, 'theme')
+            ? parsed.equippedDecor?.theme
+            : 'clasico') as SaveData['equippedDecor']['theme'],
+          wallpaper: (isCat(parsed.equippedDecor?.wallpaper, 'wallpaper')
+            ? parsed.equippedDecor?.wallpaper
+            : 'rosa') as SaveData['equippedDecor']['wallpaper'],
+          plant: (isCat(parsed.equippedDecor?.plant, 'plant')
+            ? parsed.equippedDecor?.plant
+            : 'ninguna') as SaveData['equippedDecor']['plant'],
+          table: (isCat(parsed.equippedDecor?.table, 'table')
+            ? parsed.equippedDecor?.table
+            : 'madera') as SaveData['equippedDecor']['table'],
+          garland: (isCat(parsed.equippedDecor?.garland, 'garland')
+            ? parsed.equippedDecor?.garland
+            : 'sin_guirnalda') as SaveData['equippedDecor']['garland'],
+          outfit: (isCat(parsed.equippedDecor?.outfit, 'outfit')
+            ? parsed.equippedDecor?.outfit
+            : 'lazo_rojo') as SaveData['equippedDecor']['outfit'],
+          music: (isCat(parsed.equippedDecor?.music, 'music')
+            ? parsed.equippedDecor?.music
+            : 'clasica') as SaveData['equippedDecor']['music'],
+        };
+      })(),
       muted: Boolean(parsed.muted),
     };
     return ensureDailyStreak(ensureTodayQuests(baseSave, dateKey), dateKey);

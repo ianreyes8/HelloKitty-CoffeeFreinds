@@ -403,3 +403,50 @@ test('secret surprise note unlocks at Day 5 or 4 level-3 friends and marks read'
   assert.equal(isSecretNoteUnlocked(byFriends).unlocked, true);
   assert.equal(markSecretNoteRead(byFriends).secretNoteRead, true);
 });
+
+test('seasonal themes, Kitty outfits, and garlands buy once, never charge twice, and persist cleanly', () => {
+  const map = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      map.set(k, v);
+    },
+  };
+
+  let save = { ...freshSave(), coins: 500 };
+
+  const buyTheme = purchaseOrEquipDecor(save, 'halloween');
+  assert.equal(buyTheme.action, 'purchased_and_equipped');
+  assert.equal(buyTheme.nextSave.coins, 390); // 500 - 110
+  assert.equal(buyTheme.nextSave.equippedDecor.theme, 'halloween');
+  assert.ok(buyTheme.nextSave.ownedDecor.includes('halloween'));
+
+  // Calling purchaseOrEquipDecor again for already-owned item must equip without deducting coins or duplicating
+  const rebuyTheme = purchaseOrEquipDecor(buyTheme.nextSave, 'halloween');
+  assert.equal(rebuyTheme.action, 'equipped');
+  assert.equal(rebuyTheme.nextSave.coins, 390);
+  assert.equal(
+    rebuyTheme.nextSave.ownedDecor.filter((id) => id === 'halloween').length,
+    1,
+  );
+
+  const buyOutfit = purchaseOrEquipDecor(rebuyTheme.nextSave, 'gorro_brujita');
+  assert.equal(buyOutfit.action, 'purchased_and_equipped');
+  assert.equal(buyOutfit.nextSave.equippedDecor.outfit, 'gorro_brujita');
+
+  const buyGarland = purchaseOrEquipDecor(buyOutfit.nextSave, 'murcielagos');
+  assert.equal(buyGarland.action, 'purchased_and_equipped');
+  assert.equal(buyGarland.nextSave.equippedDecor.garland, 'murcielagos');
+
+  persistSaveData(mockStorage, buyGarland.nextSave);
+  const reloaded = loadSaveData(mockStorage);
+  assert.equal(reloaded.equippedDecor.theme, 'halloween');
+  assert.equal(reloaded.equippedDecor.outfit, 'gorro_brujita');
+  assert.equal(reloaded.equippedDecor.garland, 'murcielagos');
+  assert.ok(reloaded.ownedDecor.includes('clasico'));
+  assert.ok(reloaded.ownedDecor.includes('halloween'));
+  assert.ok(reloaded.ownedDecor.includes('gorro_brujita'));
+  assert.ok(reloaded.ownedDecor.includes('murcielagos'));
+  assert.equal(reloaded.ownedDecor.length, new Set(reloaded.ownedDecor).size);
+});
+

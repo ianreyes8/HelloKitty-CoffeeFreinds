@@ -57,17 +57,17 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
       aria-modal="true"
       aria-labelledby="collection-modal-title"
     >
-      <div className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-[28px] border-[3px] border-[#5C4033] bg-[#FFF9F2] shadow-[0_8px_0_#5C4033] animate-kawaii-pop">
+      <div className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-[28px] border-[3px] border-[var(--theme-ink,#5C4033)] bg-[var(--theme-surface,#FFF9F2)] shadow-[0_8px_0_var(--theme-ink,#5C4033)] animate-kawaii-pop">
         {/* Header */}
-        <div className="flex items-center justify-between border-b-[2.5px] border-[#5C4033] bg-[#FFD1DC] px-4 py-3">
+        <div className="flex items-center justify-between border-b-[2.5px] border-[var(--theme-ink,#5C4033)] bg-[var(--theme-header,#FFD1DC)] px-4 py-3">
           <div>
             <h2
               id="collection-modal-title"
-              className="font-display text-lg font-bold text-[#5C4033]"
+              className="font-display text-lg font-bold text-[var(--theme-ink,#5C4033)]"
             >
               Logros y Amigos
             </h2>
-            <p className="flex items-center gap-1.5 text-xs font-extrabold text-[#5C4033] tabular-nums">
+            <p className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--theme-ink,#5C4033)] tabular-nums">
               <HeartIcon className="h-4 w-4" />
               <span>{save.totalHearts} corazones · {save.totalServed} pedidos</span>
             </p>
@@ -76,21 +76,21 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Cerrar colección"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl border-2 border-[#5C4033] bg-white text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-2xl border-2 border-[var(--theme-ink,#5C4033)] bg-white text-[var(--theme-ink,#5C4033)] shadow-[0_2px_0_var(--theme-ink,#5C4033)] active:translate-y-0.5 active:shadow-none"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* 4 Tabs */}
-        <div className="grid grid-cols-4 gap-1 border-b-2 border-[#5C4033]/20 bg-[#FFFDD0] p-2">
+        <div className="grid grid-cols-4 gap-1 border-b-2 border-[var(--theme-ink,#5C4033)]/20 bg-[var(--theme-soft,#FFFDD0)] p-2">
           <button
             type="button"
             onClick={() => setTab('diarios')}
             className={`min-h-[40px] whitespace-nowrap rounded-xl border-2 px-1 text-[11px] font-extrabold transition-colors ${
               tab === 'diarios'
-                ? 'border-[#5C4033] bg-[#E0284F] text-white'
-                : 'border-transparent bg-white/75 text-[#5C4033]'
+                ? 'border-[var(--theme-ink,#5C4033)] bg-[var(--theme-accent,#E0284F)] text-white'
+                : 'border-transparent bg-white/75 text-[var(--theme-ink,#5C4033)]'
             }`}
           >
             {readyDailyCount > 0 ? `Diarios (${readyDailyCount})` : 'Diarios'}
@@ -100,8 +100,8 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
             onClick={() => setTab('amigos')}
             className={`min-h-[40px] whitespace-nowrap rounded-xl border-2 px-1 text-[11px] font-extrabold transition-colors ${
               tab === 'amigos'
-                ? 'border-[#5C4033] bg-[#E0284F] text-white'
-                : 'border-transparent bg-white/75 text-[#5C4033]'
+                ? 'border-[var(--theme-ink,#5C4033)] bg-[var(--theme-accent,#E0284F)] text-white'
+                : 'border-transparent bg-white/75 text-[var(--theme-ink,#5C4033)]'
             }`}
           >
             Amigos
@@ -111,8 +111,8 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
             onClick={() => setTab('metas')}
             className={`min-h-[40px] whitespace-nowrap rounded-xl border-2 px-1 text-[11px] font-extrabold transition-colors ${
               tab === 'metas'
-                ? 'border-[#5C4033] bg-[#E0284F] text-white'
-                : 'border-transparent bg-white/75 text-[#5C4033]'
+                ? 'border-[var(--theme-ink,#5C4033)] bg-[var(--theme-accent,#E0284F)] text-white'
+                : 'border-transparent bg-white/75 text-[var(--theme-ink,#5C4033)]'
             }`}
           >
             {readyMilestonesCount > 0 ? `Metas (${readyMilestonesCount})` : 'Metas'}
@@ -123,8 +123,8 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
             aria-label="Diario de Recetas"
             className={`min-h-[40px] whitespace-nowrap rounded-xl border-2 px-1 text-[11px] font-extrabold transition-colors ${
               tab === 'recetas'
-                ? 'border-[#5C4033] bg-[#E0284F] text-white'
-                : 'border-transparent bg-white/75 text-[#5C4033]'
+                ? 'border-[var(--theme-ink,#5C4033)] bg-[var(--theme-accent,#E0284F)] text-white'
+                : 'border-transparent bg-white/75 text-[var(--theme-ink,#5C4033)]'
             }`}
           >
             Recetas

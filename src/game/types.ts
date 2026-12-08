@@ -37,14 +37,89 @@ export type CharacterId =
   | 'pompom'
   | 'pochacco';
 
-export type DecorCategory = 'wallpaper' | 'plant' | 'table' | 'music';
+export type DecorCategory =
+  | 'theme'
+  | 'wallpaper'
+  | 'plant'
+  | 'table'
+  | 'garland'
+  | 'outfit'
+  | 'music';
 
-export type WallpaperId = 'rosa' | 'cielo' | 'menta' | 'lavanda';
-export type PlantId = 'ninguna' | 'tulipan' | 'sakura';
-export type TableId = 'madera' | 'vichy' | 'nube';
+export type ThemeId =
+  | 'clasico'
+  | 'san_valentin'
+  | 'primavera'
+  | 'halloween'
+  | 'navidad';
+
+export type WallpaperId =
+  | 'rosa'
+  | 'cielo'
+  | 'menta'
+  | 'lavanda'
+  | 'durazno'
+  | 'estrellas'
+  | 'fresa_crema';
+
+export type PlantId =
+  | 'ninguna'
+  | 'tulipan'
+  | 'sakura'
+  | 'girasol'
+  | 'calabaza_plant'
+  | 'pino_navidad';
+
+export type TableId =
+  | 'madera'
+  | 'vichy'
+  | 'nube'
+  | 'marmol'
+  | 'chocolate'
+  | 'festivo';
+
+export type GarlandId =
+  | 'sin_guirnalda'
+  | 'banderines'
+  | 'corazones'
+  | 'luces'
+  | 'murcielagos';
+
+export type OutfitId =
+  | 'lazo_rojo'
+  | 'lazo_dorado'
+  | 'diadema_fresa'
+  | 'gorro_brujita'
+  | 'gorro_santa';
+
 export type MusicTrackId = 'clasica' | 'alegre';
 
-export type DecorId = WallpaperId | PlantId | TableId | MusicTrackId;
+export type DecorId =
+  | ThemeId
+  | WallpaperId
+  | PlantId
+  | TableId
+  | GarlandId
+  | OutfitId
+  | MusicTrackId;
+
+export interface ThemePalette {
+  id: ThemeId;
+  name: string;
+  outerBg: string;
+  surfaceBg: string;
+  headerBg: string;
+  softBg: string;
+  accentBg: string;
+  inkColor: string;
+  inkSoftColor: string;
+  awningA: string;
+  awningB: string;
+  cafeStripeA: string;
+  cafeStripeB: string;
+  windowSky: string;
+  ambientKind: 'none' | 'hearts' | 'petals' | 'spooky' | 'snow';
+}
 
 export interface IngredientDef {
   id: IngredientId;
@@ -80,12 +155,17 @@ export interface DecorItemDef {
   description: string;
   price: number;
   swatchHex: string;
+  accentHex?: string;
+  seasonTag?: string;
 }
 
 export interface EquippedDecor {
+  theme: ThemeId;
   wallpaper: WallpaperId;
   plant: PlantId;
   table: TableId;
+  garland: GarlandId;
+  outfit: OutfitId;
   music: MusicTrackId;
 }
 

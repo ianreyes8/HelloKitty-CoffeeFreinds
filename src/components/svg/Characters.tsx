@@ -1,171 +1,228 @@
 import React from 'react';
-import { CharacterId } from '../../game/types';
+import { CharacterId, OutfitId } from '../../game/types';
 
 interface KittyProps {
   className?: string;
   celebrating?: boolean;
+  outfit?: OutfitId;
 }
 
 export const KittyChefSvg: React.FC<KittyProps> = ({
   className = 'w-24 h-24',
   celebrating = false,
-}) => (
-  <svg
-    viewBox="0 0 120 120"
-    className={className}
-    fill="none"
-    xmlns="http://www.w3.org/2000/svg"
-    aria-hidden="true"
-  >
-    {/* Body + Pink Café Apron */}
-    <path
-      d="M36 86 C36 74, 84 74, 84 86 L88 112 C88 115, 32 115, 32 112 Z"
-      fill="#FFD1DC"
-      stroke="#5C4033"
-      strokeWidth="3.2"
-      strokeLinejoin="round"
-    />
-    {/* White collar */}
-    <path
-      d="M46 77 Q60 88 74 77"
-      fill="#FFFFFF"
-      stroke="#5C4033"
-      strokeWidth="2.8"
-      strokeLinecap="round"
-    />
-    {/* Apron pocket with tiny heart */}
-    <rect
-      x="49"
-      y="90"
-      width="22"
-      height="15"
-      rx="5"
-      fill="#FFFDD0"
-      stroke="#5C4033"
-      strokeWidth="2.4"
-    />
-    <path
-      d="M60 101 C56 97.5, 55 94.5, 57.5 93.5 C59 93, 60 94.5, 60 94.5 C60 94.5, 61 93, 62.5 93.5 C65 94.5, 64 97.5, 60 101 Z"
-      fill="#E0284F"
-    />
+  outfit = 'lazo_rojo',
+}) => {
+  const apronFill =
+    outfit === 'lazo_dorado'
+      ? '#FFF0C2'
+      : outfit === 'diadema_fresa'
+        ? '#FFC4D6'
+        : outfit === 'gorro_brujita'
+          ? '#D8B4FE'
+          : outfit === 'gorro_santa'
+            ? '#E0284F'
+            : '#FFD1DC';
 
-    {/* Little paws */}
-    <ellipse
-      cx={celebrating ? 29 : 33}
-      cy={celebrating ? 74 : 88}
-      rx="8"
-      ry="6.5"
-      fill="#FFFFFF"
-      stroke="#5C4033"
-      strokeWidth="3"
-    />
-    <ellipse
-      cx={celebrating ? 91 : 87}
-      cy={celebrating ? 74 : 88}
-      rx="8"
-      ry="6.5"
-      fill="#FFFFFF"
-      stroke="#5C4033"
-      strokeWidth="3"
-    />
+  const pocketFill =
+    outfit === 'gorro_brujita'
+      ? '#FF922B'
+      : outfit === 'gorro_santa'
+        ? '#FFFFFF'
+        : '#FFFDD0';
 
-    {/* Head with Cat Ears */}
-    <path
-      d="M27 42 C24 22, 33 17, 45 26 C53 23, 67 23, 75 26 C87 17, 96 22, 93 42 C99 56, 94 78, 60 79 C26 78, 21 56, 27 42 Z"
-      fill="#FFFFFF"
-      stroke="#5C4033"
-      strokeWidth="3.4"
-      strokeLinejoin="round"
-    />
-
-    {/* Inner right ear subtle blush */}
-    <path
-      d="M80 28 L87 24 L86 33 Z"
-      fill="#FFD1DC"
-      opacity="0.7"
-    />
-
-    {/* Iconic Red Bow on LEFT Ear */}
-    <g transform="translate(33, 25) rotate(-18)">
+  return (
+    <svg
+      viewBox="0 0 120 120"
+      className={className}
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      {/* Body + Café Apron */}
       <path
-        d="M-3 0 C-13 -9, -17 6, -3 4 Z"
-        fill="#E0284F"
+        d="M36 86 C36 74, 84 74, 84 86 L88 112 C88 115, 32 115, 32 112 Z"
+        fill={apronFill}
         stroke="#5C4033"
-        strokeWidth="2.6"
+        strokeWidth="3.2"
         strokeLinejoin="round"
       />
+      {/* White or mint collar */}
       <path
-        d="M3 0 C13 -9, 17 6, 3 4 Z"
-        fill="#E0284F"
+        d="M46 77 Q60 88 74 77"
+        fill={outfit === 'diadema_fresa' ? '#CCF2DC' : '#FFFFFF'}
         stroke="#5C4033"
-        strokeWidth="2.6"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+      {/* Apron pocket with tiny heart */}
+      <rect
+        x="49"
+        y="90"
+        width="22"
+        height="15"
+        rx="5"
+        fill={pocketFill}
+        stroke="#5C4033"
+        strokeWidth="2.4"
+      />
+      <path
+        d="M60 101 C56 97.5, 55 94.5, 57.5 93.5 C59 93, 60 94.5, 60 94.5 C60 94.5, 61 93, 62.5 93.5 C65 94.5, 64 97.5, 60 101 Z"
+        fill={outfit === 'lazo_dorado' ? '#F59F00' : outfit === 'gorro_brujita' ? '#3B2357' : '#E0284F'}
+      />
+
+      {/* Little paws */}
+      <ellipse
+        cx={celebrating ? 29 : 33}
+        cy={celebrating ? 74 : 88}
+        rx="8"
+        ry="6.5"
+        fill="#FFFFFF"
+        stroke="#5C4033"
+        strokeWidth="3"
+      />
+      <ellipse
+        cx={celebrating ? 91 : 87}
+        cy={celebrating ? 74 : 88}
+        rx="8"
+        ry="6.5"
+        fill="#FFFFFF"
+        stroke="#5C4033"
+        strokeWidth="3"
+      />
+
+      {/* Head with Cat Ears */}
+      <path
+        d="M27 42 C24 22, 33 17, 45 26 C53 23, 67 23, 75 26 C87 17, 96 22, 93 42 C99 56, 94 78, 60 79 C26 78, 21 56, 27 42 Z"
+        fill="#FFFFFF"
+        stroke="#5C4033"
+        strokeWidth="3.4"
         strokeLinejoin="round"
       />
-      <circle
-        cx="0"
-        cy="2"
-        r="4.5"
-        fill="#FF476F"
-        stroke="#5C4033"
-        strokeWidth="2.6"
+
+      {/* Inner right ear subtle blush */}
+      <path
+        d="M80 28 L87 24 L86 33 Z"
+        fill="#FFD1DC"
+        opacity="0.7"
       />
-    </g>
 
-    {/* Eyes */}
-    {celebrating ? (
-      <>
-        <path
-          d="M40 53 Q44 48 48 53"
-          stroke="#5C4033"
-          strokeWidth="3"
-          strokeLinecap="round"
-        />
-        <path
-          d="M72 53 Q76 48 80 53"
-          stroke="#5C4033"
-          strokeWidth="3"
-          strokeLinecap="round"
-        />
-      </>
-    ) : (
-      <>
-        <ellipse cx="44" cy="53" rx="3.4" ry="4.4" fill="#5C4033" />
-        <circle cx="43" cy="51.2" r="1.2" fill="#FFFFFF" />
-        <ellipse cx="76" cy="53" rx="3.4" ry="4.4" fill="#5C4033" />
-        <circle cx="75" cy="51.2" r="1.2" fill="#FFFFFF" />
-      </>
-    )}
+      {/* Outfit Headwear */}
+      {outfit === 'gorro_brujita' ? (
+        <g transform="translate(56, 24) rotate(-8)">
+          <ellipse cx="0" cy="4" rx="26" ry="5.5" fill="#6741D9" stroke="#3B2357" strokeWidth="2.6" />
+          <path d="M-14 3 L-2 -20 L13 3 Z" fill="#6741D9" stroke="#3B2357" strokeWidth="2.6" strokeLinejoin="round" />
+          <rect x="-12" y="-1" width="23" height="4.5" rx="1.5" fill="#FF922B" stroke="#3B2357" strokeWidth="1.6" />
+          <rect x="-3" y="-2" width="6" height="6" rx="1" fill="#FFD166" stroke="#3B2357" strokeWidth="1.4" />
+        </g>
+      ) : outfit === 'gorro_santa' ? (
+        <g transform="translate(58, 22) rotate(6)">
+          <path
+            d="M-21 4 C-14 -16, 6 -20, 22 -4 C16 2, 2 3, -21 4 Z"
+            fill="#C92A2A"
+            stroke="#5C4033"
+            strokeWidth="2.6"
+            strokeLinejoin="round"
+          />
+          <rect x="-22" y="1" width="40" height="7" rx="3.5" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2.4" />
+          <circle cx="23" cy="-3" r="5" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2.2" />
+        </g>
+      ) : outfit === 'diadema_fresa' ? (
+        <g transform="translate(34, 25) rotate(-14)">
+          {/* Little strawberry clip with green leaves */}
+          <path d="M-7 -4 L0 1 L7 -4 L2 -8 L-2 -8 Z" fill="#74C69D" stroke="#5C4033" strokeWidth="2" strokeLinejoin="round" />
+          <path
+            d="M-7 0 C-7 -4, 7 -4, 7 0 C7 8, 2 13, 0 13 C-2 13, -7 8, -7 0 Z"
+            fill="#FF476F"
+            stroke="#5C4033"
+            strokeWidth="2.4"
+          />
+          <circle cx="-2.5" cy="3" r="0.9" fill="#FFFDD0" />
+          <circle cx="2.5" cy="4" r="0.9" fill="#FFFDD0" />
+          <circle cx="0" cy="7.5" r="0.9" fill="#FFFDD0" />
+        </g>
+      ) : (
+        <g transform="translate(33, 25) rotate(-18)">
+          <path
+            d="M-3 0 C-13 -9, -17 6, -3 4 Z"
+            fill={outfit === 'lazo_dorado' ? '#FFD166' : '#E0284F'}
+            stroke="#5C4033"
+            strokeWidth="2.6"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M3 0 C13 -9, 17 6, 3 4 Z"
+            fill={outfit === 'lazo_dorado' ? '#FFD166' : '#E0284F'}
+            stroke="#5C4033"
+            strokeWidth="2.6"
+            strokeLinejoin="round"
+          />
+          <circle
+            cx="0"
+            cy="2"
+            r="4.5"
+            fill={outfit === 'lazo_dorado' ? '#FFF3BF' : '#FF476F'}
+            stroke="#5C4033"
+            strokeWidth="2.6"
+          />
+        </g>
+      )}
 
-    {/* Rosy cheeks */}
-    <ellipse cx="36" cy="60" rx="5.5" ry="3.2" fill="#FFB3C6" opacity="0.85" />
-    <ellipse cx="84" cy="60" rx="5.5" ry="3.2" fill="#FFB3C6" opacity="0.85" />
+      {/* Eyes */}
+      {celebrating ? (
+        <>
+          <path
+            d="M40 53 Q44 48 48 53"
+            stroke="#5C4033"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+          <path
+            d="M72 53 Q76 48 80 53"
+            stroke="#5C4033"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
+        </>
+      ) : (
+        <>
+          <ellipse cx="44" cy="53" rx="3.4" ry="4.4" fill="#5C4033" />
+          <circle cx="43" cy="51.2" r="1.2" fill="#FFFFFF" />
+          <ellipse cx="76" cy="53" rx="3.4" ry="4.4" fill="#5C4033" />
+          <circle cx="75" cy="51.2" r="1.2" fill="#FFFFFF" />
+        </>
+      )}
 
-    {/* Sunny yellow oval nose */}
-    <ellipse
-      cx="60"
-      cy="58"
-      rx="4.4"
-      ry="3.1"
-      fill="#FFD166"
-      stroke="#5C4033"
-      strokeWidth="2.2"
-    />
+      {/* Rosy cheeks */}
+      <ellipse cx="36" cy="60" rx="5.5" ry="3.2" fill="#FFB3C6" opacity="0.85" />
+      <ellipse cx="84" cy="60" rx="5.5" ry="3.2" fill="#FFB3C6" opacity="0.85" />
 
-    {/* Whiskers */}
-    <path
-      d="M17 48 L29 51 M15 56 L28 56 M18 64 L30 61"
-      stroke="#5C4033"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-    />
-    <path
-      d="M103 48 L91 51 M105 56 L92 56 M102 64 L90 61"
-      stroke="#5C4033"
-      strokeWidth="2.5"
-      strokeLinecap="round"
-    />
-  </svg>
-);
+      {/* Sunny yellow oval nose */}
+      <ellipse
+        cx="60"
+        cy="58"
+        rx="4.4"
+        ry="3.1"
+        fill="#FFD166"
+        stroke="#5C4033"
+        strokeWidth="2.2"
+      />
+
+      {/* Whiskers */}
+      <path
+        d="M17 48 L29 51 M15 56 L28 56 M18 64 L30 61"
+        stroke="#5C4033"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+      <path
+        d="M103 48 L91 51 M105 56 L92 56 M102 64 L90 61"
+        stroke="#5C4033"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+};
 
 interface CustomerSvgProps {
   characterId: CharacterId;

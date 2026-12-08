@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Clock,
   Heart,
@@ -22,7 +22,7 @@ import { ParticleOverlay, ParticleOverlayHandle } from './components/ParticleOve
 import { ShopModal } from './components/ShopModal';
 import { TitleScreen } from './components/TitleScreen';
 import { GoldenBowIcon, HeartIcon } from './components/svg/FoodAndItems';
-import { MILESTONES, RECIPES } from './game/data';
+import { DECOR_ITEMS, MILESTONES, RECIPES, THEME_PALETTES } from './game/data';
 import {
   applyOrderDelivery,
   claimDailyQuestReward,
@@ -131,6 +131,16 @@ export default function App() {
   const dayConfig = getDayConfig(currentDay);
   const endlessConfig = getEndlessWaveConfig(endlessServed);
   const secretInfo = isSecretNoteUnlocked(save);
+  const activeTheme = THEME_PALETTES[save.equippedDecor.theme] ?? THEME_PALETTES.clasico;
+  const themeCssVars = {
+    '--theme-outer': activeTheme.outerBg,
+    '--theme-surface': activeTheme.surfaceBg,
+    '--theme-header': activeTheme.headerBg,
+    '--theme-soft': activeTheme.softBg,
+    '--theme-accent': activeTheme.accentBg,
+    '--theme-ink': activeTheme.inkColor,
+    '--theme-ink-soft': activeTheme.inkSoftColor,
+  } as React.CSSProperties;
 
   const streakReadyCount = save.dailyStreak.claimedToday ? 0 : 1;
   const readyDailyCount =
@@ -144,6 +154,10 @@ export default function App() {
   useEffect(() => {
     document.body.dataset.state = screen;
   }, [screen]);
+
+  useEffect(() => {
+    document.body.style.backgroundColor = activeTheme.outerBg;
+  }, [activeTheme.outerBg]);
 
   useEffect(() => {
     persistSaveData(
@@ -854,10 +868,13 @@ export default function App() {
     );
 
   return (
-    <div className="relative flex h-dvh w-full items-center justify-center overflow-hidden bg-[#FFE4EC]">
+    <div
+      style={themeCssVars}
+      className="relative flex h-dvh w-full items-center justify-center overflow-hidden bg-[var(--theme-outer,#FFE4EC)] transition-colors duration-300"
+    >
       <OrientationLock />
 
-      <div className="relative flex h-full w-full max-w-2xl flex-col overflow-hidden bg-[#FFF9F2] sm:h-[95dvh] sm:max-h-[880px] sm:rounded-[32px] sm:border-[4px] sm:border-[#5C4033] sm:shadow-[0_12px_0_#5C4033]">
+      <div className="relative flex h-full w-full max-w-2xl flex-col overflow-hidden bg-[var(--theme-surface,#FFF9F2)] sm:h-[95dvh] sm:max-h-[880px] sm:rounded-[32px] sm:border-[4px] sm:border-[var(--theme-ink,#5C4033)] sm:shadow-[0_12px_0_var(--theme-ink,#5C4033)]">
         {screen === 'title' ? (
           <TitleScreen
             muted={save.muted}
@@ -873,6 +890,10 @@ export default function App() {
             readyMilestonesCount={readyMilestonesCount}
             discoveredRecipesCount={save.discoveredRecipes.length}
             totalRecipesCount={RECIPES.length}
+            ownedDecorCount={new Set(save.ownedDecor).size}
+            totalDecorCount={DECOR_ITEMS.length}
+            theme={activeTheme}
+            outfit={save.equippedDecor.outfit}
             savedSession={savedSession}
             selectedMode={selectedMode}
             onSelectMode={(m) => {
@@ -883,6 +904,10 @@ export default function App() {
               soundEngine.playClick();
               setCollectionTab(tab);
               setActiveModal('collection');
+            }}
+            onOpenShop={() => {
+              soundEngine.playClick();
+              setActiveModal('shop');
             }}
             onOpenSecretNote={handleOpenSecretNote}
             onResumeSession={handleResumeSession}
@@ -896,7 +921,7 @@ export default function App() {
         ) : (
           <>
             {/* Compact Top Game HUD */}
-            <header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b-[2.5px] border-[#5C4033] bg-[#FFFDD0] px-3 sm:px-4">
+            <header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b-[2.5px] border-[var(--theme-ink,#5C4033)] bg-[var(--theme-soft,#FFFDD0)] px-3 sm:px-4">
               <div className="flex items-center gap-2.5">
                 <div
                   className="flex items-center gap-1"
@@ -905,20 +930,20 @@ export default function App() {
                   <GoldenBowIcon className="h-5 w-5 shrink-0" />
                   <span
                     data-testid="coins-count"
-                    className="font-display text-base font-bold text-[#5C4033] tabular-nums"
+                    className="font-display text-base font-bold text-[var(--theme-ink,#5C4033)] tabular-nums"
                   >
                     {save.coins}
                   </span>
                 </div>
-                <span aria-hidden="true" className="text-[#8B6554]">·</span>
+                <span aria-hidden="true" className="text-[var(--theme-ink-soft,#8B6554)]">·</span>
                 <div
                   className="flex items-center gap-1"
                   aria-label={`Corazones de amistad: ${save.totalHearts}`}
                 >
-                  <Heart className="h-4 w-4 shrink-0 fill-[#FF5C8A] text-[#5C4033]" />
+                  <Heart className="h-4 w-4 shrink-0 fill-[#FF5C8A] text-[var(--theme-ink,#5C4033)]" />
                   <span
                     data-testid="hearts-count"
-                    className="font-display text-base font-bold text-[#5C4033] tabular-nums"
+                    className="font-display text-base font-bold text-[var(--theme-ink,#5C4033)] tabular-nums"
                   >
                     {save.totalHearts}
                   </span>
@@ -934,7 +959,7 @@ export default function App() {
                     setActiveModal('collection');
                   }}
                   aria-label="Abrir logros diarios y amistad"
-                  className="flex min-h-[44px] items-center gap-1 rounded-xl border-2 border-[#5C4033] bg-[#FFD1DC] px-2.5 text-xs font-extrabold text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                  className="flex min-h-[44px] items-center gap-1 rounded-xl border-2 border-[var(--theme-ink,#5C4033)] bg-[var(--theme-header,#FFD1DC)] px-2.5 text-xs font-extrabold text-[var(--theme-ink,#5C4033)] shadow-[0_2px_0_var(--theme-ink,#5C4033)] active:translate-y-0.5 active:shadow-none"
                 >
                   <Users className="h-4 w-4" />
                   <span className="hidden sm:inline">
@@ -949,7 +974,7 @@ export default function App() {
                     setActiveModal('shop');
                   }}
                   aria-label="Abrir tienda de decoración"
-                  className="flex min-h-[44px] items-center gap-1 rounded-xl border-2 border-[#5C4033] bg-white px-2.5 text-xs font-extrabold text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                  className="flex min-h-[44px] items-center gap-1 rounded-xl border-2 border-[var(--theme-ink,#5C4033)] bg-white px-2.5 text-xs font-extrabold text-[var(--theme-ink,#5C4033)] shadow-[0_2px_0_var(--theme-ink,#5C4033)] active:translate-y-0.5 active:shadow-none"
                 >
                   <ShoppingBag className="h-4 w-4" />
                   <span className="hidden sm:inline">Tienda</span>
@@ -959,7 +984,7 @@ export default function App() {
                   type="button"
                   onClick={handleToggleMute}
                   aria-label={save.muted ? 'Activar sonido' : 'Silenciar sonido'}
-                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-2 border-[#5C4033] bg-white text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-2 border-[var(--theme-ink,#5C4033)] bg-white text-[var(--theme-ink,#5C4033)] shadow-[0_2px_0_var(--theme-ink,#5C4033)] active:translate-y-0.5 active:shadow-none"
                 >
                   {save.muted ? (
                     <VolumeX className="h-4 w-4" />
@@ -975,7 +1000,7 @@ export default function App() {
                     setScreen((s) => (s === 'paused' ? 'playing' : 'paused'));
                   }}
                   aria-label={screen === 'paused' ? 'Reanudar juego' : 'Pausar juego'}
-                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-2 border-[#5C4033] bg-white text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-2 border-[var(--theme-ink,#5C4033)] bg-white text-[var(--theme-ink,#5C4033)] shadow-[0_2px_0_var(--theme-ink,#5C4033)] active:translate-y-0.5 active:shadow-none"
                 >
                   {screen === 'paused' ? (
                     <Play className="h-4 w-4" />
@@ -987,7 +1012,7 @@ export default function App() {
             </header>
 
             {/* Slim Mode Progress Sub-Strip */}
-            <div className="flex h-7 shrink-0 items-center justify-between border-b-2 border-[#5C4033]/25 bg-[#FFF9F2] px-3 text-[11px] font-extrabold text-[#5C4033] sm:px-4">
+            <div className="flex h-7 shrink-0 items-center justify-between border-b-2 border-[var(--theme-ink,#5C4033)]/25 bg-[var(--theme-surface,#FFF9F2)] px-3 text-[11px] font-extrabold text-[var(--theme-ink,#5C4033)] sm:px-4">
               {selectedMode === 'niveles' ? (
                 <>
                   <span data-testid="mode-label">
@@ -995,7 +1020,7 @@ export default function App() {
                   </span>
                   <span
                     data-testid="level-progress"
-                    className="text-[#E0284F] tabular-nums"
+                    className="text-[var(--theme-accent,#E0284F)] tabular-nums"
                   >
                     Meta: {dayOrdersServed}/{dayConfig.targetOrders} pedidos
                   </span>
@@ -1065,19 +1090,6 @@ export default function App() {
               onDeliverCrafted={handleDeliverCraftedBtn}
               canDeliverCrafted={matchingCraftedExists}
             />
-
-            {activeModal === 'shop' && (
-              <ShopModal
-                coins={save.coins}
-                ownedDecor={save.ownedDecor}
-                equippedDecor={save.equippedDecor}
-                onBuyOrEquip={handleBuyOrEquip}
-                onClose={() => {
-                  soundEngine.playClick();
-                  setActiveModal('none');
-                }}
-              />
-            )}
 
             {/* Level Clear Modal */}
             {screen === 'level_clear' && (
@@ -1313,6 +1325,19 @@ export default function App() {
         )}
 
         <ParticleOverlay ref={particleRef} />
+
+        {activeModal === 'shop' && (
+          <ShopModal
+            coins={save.coins}
+            ownedDecor={save.ownedDecor}
+            equippedDecor={save.equippedDecor}
+            onBuyOrEquip={handleBuyOrEquip}
+            onClose={() => {
+              soundEngine.playClick();
+              setActiveModal('none');
+            }}
+          />
+        )}
 
         {activeModal === 'collection' && (
           <CollectionModal
