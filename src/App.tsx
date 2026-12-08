@@ -1,0 +1,1263 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Clock,
+  Heart,
+  Infinity as InfinityIcon,
+  Pause,
+  Play,
+  ShoppingBag,
+  Sparkles,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { soundEngine } from './audio/soundEngine';
+import { CafeScene, FloatingReward } from './components/CafeScene';
+import { CollectionModal } from './components/CollectionModal';
+import { KitchenStation } from './components/KitchenStation';
+import { OrientationLock } from './components/OrientationLock';
+import { ParticleOverlay, ParticleOverlayHandle } from './components/ParticleOverlay';
+import { ShopModal } from './components/ShopModal';
+import { TitleScreen } from './components/TitleScreen';
+import { GoldenBowIcon } from './components/svg/FoodAndItems';
+import { MILESTONES, RECIPES } from './game/data';
+import {
+  applyOrderDelivery,
+  claimDailyQuestReward,
+  claimMilestoneReward,
+  clearActiveSession,
+  computeUnlockedRecipes,
+  createCustomerOrder,
+  ensureTodayQuests,
+  evaluateIngredientSequence,
+  getDayConfig,
+  getEndlessWaveConfig,
+  getModePatienceAndSpawn,
+  loadActiveSession,
+  loadSaveData,
+  persistActiveSession,
+  persistSaveData,
+  purchaseOrEquipDecor,
+  recordDiscoveredRecipe,
+  resetAllGameData,
+} from './game/logic';
+import {
+  ActiveSessionSnapshot,
+  CollectionTab,
+  CustomerOrder,
+  DecorId,
+  GameMode,
+  GameScreenState,
+  IngredientId,
+  RecipeDef,
+  SaveData,
+} from './game/types';
+
+const RUSH_DURATION_SEC = 60;
+const ENDLESS_MAX_LIVES = 3;
+
+function getInitialParams(): { autostart: boolean; mode: GameMode } {
+  if (typeof window === 'undefined') return { autostart: false, mode: 'niveles' };
+  const params = new URLSearchParams(window.location.search);
+  const autostart = params.get('autostart') === '1';
+  const modeParam = params.get('mode');
+  const mode: GameMode =
+    modeParam === 'hora_pico' ||
+    modeParam === 'relajado' ||
+    modeParam === 'niveles' ||
+    modeParam === 'infinito'
+      ? modeParam
+      : 'niveles';
+  return { autostart, mode };
+}
+
+export default function App() {
+  const initialParams = getInitialParams();
+  const [save, setSave] = useState<SaveData>(() =>
+    loadSaveData(typeof window !== 'undefined' ? window.localStorage : null),
+  );
+  const [savedSession, setSavedSession] = useState<ActiveSessionSnapshot | null>(() =>
+    loadActiveSession(typeof window !== 'undefined' ? window.localStorage : null),
+  );
+  const [selectedMode, setSelectedMode] = useState<GameMode>(initialParams.mode);
+  const [screen, setScreen] = useState<GameScreenState>(() =>
+    initialParams.autostart ? 'playing' : 'title',
+  );
+  const [activeModal, setActiveModal] = useState<'none' | 'shop' | 'collection'>('none');
+  const [collectionTab, setCollectionTab] = useState<CollectionTab>('diarios');
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+
+  // Level Mode ("Por Niveles") state
+  const [currentDay, setCurrentDay] = useState<number>(() => save.highestDay);
+  const [dayOrdersServed, setDayOrdersServed] = useState(0);
+  const [lastClearBonus, setLastClearBonus] = useState(0);
+
+  // Rush Mode ("Hora Pico") state
+  const [rushTimeLeft, setRushTimeLeft] = useState(RUSH_DURATION_SEC);
+  const [rushServed, setRushServed] = useState(0);
+  const [rushCoins, setRushCoins] = useState(0);
+  const [rushCombo, setRushCombo] = useState(0);
+  const [rushBestCombo, setRushBestCombo] = useState(0);
+
+  // Endless Mode ("Infinito") state
+  const [endlessServed, setEndlessServed] = useState(0);
+  const [endlessLives, setEndlessLives] = useState(ENDLESS_MAX_LIVES);
+  const [endlessCoins, setEndlessCoins] = useState(0);
+
+  const [customers, setCustomers] = useState<CustomerOrder[]>([]);
+  const [tray, setTray] = useState<IngredientId[]>([]);
+  const [craftedRecipe, setCraftedRecipe] = useState<RecipeDef | null>(null);
+  const [trayError, setTrayError] = useState(false);
+  const [kittyCelebrating, setKittyCelebrating] = useState(false);
+  const [rewards, setRewards] = useState<FloatingReward[]>([]);
+  const [unlockBanner, setUnlockBanner] = useState<string | null>(null);
+
+  const autoDeliverTimerRef = useRef<number | null>(null);
+  const bannerTimerRef = useRef<number | null>(null);
+  const particleRef = useRef<ParticleOverlayHandle | null>(null);
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const customersRef = useRef(customers);
+  customersRef.current = customers;
+
+  const dayConfig = getDayConfig(currentDay);
+  const endlessConfig = getEndlessWaveConfig(endlessServed);
+
+  const readyDailyCount = save.dailyQuests.quests.filter(
+    (q) => q.progress >= q.target && !q.claimed,
+  ).length;
+  const readyMilestonesCount = MILESTONES.filter(
+    (m) => save[m.metric] >= m.target && !save.claimedMilestones.includes(m.id),
+  ).length;
+  const totalReadyCount = readyDailyCount + readyMilestonesCount;
+
+  useEffect(() => {
+    document.body.dataset.state = screen;
+  }, [screen]);
+
+  useEffect(() => {
+    persistSaveData(
+      typeof window !== 'undefined' ? window.localStorage : null,
+      save,
+    );
+  }, [save]);
+
+  // Automatic save of active session progress mid-turn
+  useEffect(() => {
+    const storage = typeof window !== 'undefined' ? window.localStorage : null;
+    if (screen === 'playing' || screen === 'paused') {
+      const snapshot: ActiveSessionSnapshot = {
+        mode: selectedMode,
+        currentDay,
+        dayOrdersServed,
+        rushTimeLeft,
+        rushServed,
+        rushCoins,
+        rushCombo,
+        rushBestCombo,
+        endlessServed,
+        endlessLives,
+        endlessCoins,
+        customers: customers.filter((c) => c.mood !== 'served'),
+        savedAt: Date.now(),
+      };
+      persistActiveSession(storage, snapshot);
+      setSavedSession(snapshot);
+    } else if (
+      screen === 'level_clear' ||
+      screen === 'rush_over' ||
+      screen === 'endless_over'
+    ) {
+      clearActiveSession(storage);
+      setSavedSession(null);
+    }
+  }, [
+    screen,
+    selectedMode,
+    currentDay,
+    dayOrdersServed,
+    rushTimeLeft,
+    rushServed,
+    rushCoins,
+    rushCombo,
+    rushBestCombo,
+    endlessServed,
+    endlessLives,
+    endlessCoins,
+    customers,
+  ]);
+
+  useEffect(() => {
+    soundEngine.setMuted(save.muted);
+    soundEngine.setTrack(save.equippedDecor.music);
+  }, [save.muted, save.equippedDecor.music]);
+
+  const showUnlockNotice = useCallback((text: string) => {
+    setUnlockBanner(text);
+    if (bannerTimerRef.current !== null) {
+      window.clearTimeout(bannerTimerRef.current);
+    }
+    bannerTimerRef.current = window.setTimeout(() => {
+      setUnlockBanner(null);
+    }, 3200);
+  }, []);
+
+  const spawnStarterCustomers = useCallback((recipes: SaveData['unlockedRecipes']) => {
+    const first = createCustomerOrder(0, recipes, []);
+    const second = createCustomerOrder(2, recipes, [first.characterId]);
+    setCustomers([first, second]);
+  }, []);
+
+  useEffect(() => {
+    if (screen === 'playing' && customers.length === 0) {
+      spawnStarterCustomers(saveRef.current.unlockedRecipes);
+    }
+  }, [screen, customers.length, spawnStarterCustomers]);
+
+  const startSession = useCallback(
+    (modeToStart: GameMode, dayOverride?: number) => {
+      soundEngine.unlock();
+      soundEngine.playClick();
+      soundEngine.startMusic(saveRef.current.equippedDecor.music);
+
+      // Refresh daily quests if calendar date rolled over
+      setSave((prev) => ensureTodayQuests(prev));
+
+      try {
+        const orientation = window.screen?.orientation as
+          | (ScreenOrientation & { lock?: (o: string) => Promise<void> })
+          | undefined;
+        orientation?.lock?.('portrait').catch(() => {});
+      } catch {
+        // Ignore unsupported environments
+      }
+
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+
+      if (autoDeliverTimerRef.current !== null) {
+        window.clearTimeout(autoDeliverTimerRef.current);
+        autoDeliverTimerRef.current = null;
+      }
+
+      setTray([]);
+      setCraftedRecipe(null);
+      setTrayError(false);
+      setActiveModal('none');
+
+      if (modeToStart === 'niveles') {
+        setCurrentDay(dayOverride ?? saveRef.current.highestDay);
+        setDayOrdersServed(0);
+      } else if (modeToStart === 'hora_pico') {
+        setRushTimeLeft(RUSH_DURATION_SEC);
+        setRushServed(0);
+        setRushCoins(0);
+        setRushCombo(0);
+        setRushBestCombo(0);
+      } else if (modeToStart === 'infinito') {
+        setEndlessServed(0);
+        setEndlessLives(ENDLESS_MAX_LIVES);
+        setEndlessCoins(0);
+      }
+
+      spawnStarterCustomers(saveRef.current.unlockedRecipes);
+      setScreen('playing');
+    },
+    [spawnStarterCustomers],
+  );
+
+  const handleStartFromTitle = useCallback(() => {
+    startSession(selectedMode);
+  }, [selectedMode, startSession]);
+
+  const handleResumeSession = useCallback(() => {
+    if (!savedSession) return;
+    soundEngine.unlock();
+    soundEngine.playClick();
+    soundEngine.startMusic(saveRef.current.equippedDecor.music);
+    setSave((prev) => ensureTodayQuests(prev));
+
+    setTray([]);
+    setCraftedRecipe(null);
+    setTrayError(false);
+    setActiveModal('none');
+    setSelectedMode(savedSession.mode);
+    setCurrentDay(savedSession.currentDay);
+    setDayOrdersServed(savedSession.dayOrdersServed);
+    setRushTimeLeft(savedSession.rushTimeLeft);
+    setRushServed(savedSession.rushServed);
+    setRushCoins(savedSession.rushCoins);
+    setRushCombo(savedSession.rushCombo);
+    setRushBestCombo(savedSession.rushBestCombo);
+    setEndlessServed(savedSession.endlessServed);
+    setEndlessLives(savedSession.endlessLives);
+    setEndlessCoins(savedSession.endlessCoins);
+
+    if (savedSession.customers.length > 0) {
+      setCustomers(savedSession.customers);
+    } else {
+      spawnStarterCustomers(saveRef.current.unlockedRecipes);
+    }
+    setScreen('playing');
+  }, [savedSession, spawnStarterCustomers]);
+
+  const handleConfirmResetFromZero = useCallback(() => {
+    soundEngine.playClick();
+    soundEngine.stopMusic();
+    if (autoDeliverTimerRef.current !== null) {
+      window.clearTimeout(autoDeliverTimerRef.current);
+      autoDeliverTimerRef.current = null;
+    }
+
+    const storage = typeof window !== 'undefined' ? window.localStorage : null;
+    const fresh = resetAllGameData(storage);
+    soundEngine.setMuted(fresh.muted);
+    soundEngine.setTrack(fresh.equippedDecor.music);
+
+    setSave(fresh);
+    setSavedSession(null);
+    setSelectedMode('niveles');
+    setCurrentDay(1);
+    setDayOrdersServed(0);
+    setLastClearBonus(0);
+    setRushTimeLeft(RUSH_DURATION_SEC);
+    setRushServed(0);
+    setRushCoins(0);
+    setRushCombo(0);
+    setRushBestCombo(0);
+    setEndlessServed(0);
+    setEndlessLives(ENDLESS_MAX_LIVES);
+    setEndlessCoins(0);
+    setCustomers([]);
+    setTray([]);
+    setCraftedRecipe(null);
+    setTrayError(false);
+    setRewards([]);
+    setActiveModal('none');
+    setConfirmResetOpen(false);
+    particleRef.current?.clear();
+    setScreen('title');
+    showUnlockNotice('Partida reiniciada desde 0');
+  }, [showUnlockNotice]);
+
+  const handleNextDay = useCallback(() => {
+    const nextDay = currentDay + 1;
+    startSession('niveles', nextDay);
+  }, [currentDay, startSession]);
+
+  const handleToggleMute = useCallback(() => {
+    setSave((prev) => {
+      const nextMuted = !prev.muted;
+      soundEngine.setMuted(nextMuted);
+      if (!nextMuted) {
+        soundEngine.unlock();
+        soundEngine.playClick();
+        if (screen === 'playing') {
+          soundEngine.startMusic(prev.equippedDecor.music);
+        }
+      }
+      return { ...prev, muted: nextMuted };
+    });
+  }, [screen]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (confirmResetOpen) {
+        if (e.key === 'Escape') {
+          setConfirmResetOpen(false);
+        }
+        return;
+      }
+      if (screen === 'title') {
+        if (activeModal !== 'none') {
+          if (e.key === 'Escape') {
+            setActiveModal('none');
+          }
+          return;
+        }
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          handleStartFromTitle();
+        }
+      } else if (screen === 'playing' && (e.key === 'Escape' || e.key.toLowerCase() === 'p')) {
+        if (activeModal !== 'none') {
+          setActiveModal('none');
+        } else {
+          setScreen('paused');
+        }
+      } else if (screen === 'paused' && (e.key === 'Escape' || e.key.toLowerCase() === 'p')) {
+        setScreen('playing');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [screen, activeModal, confirmResetOpen, handleStartFromTitle]);
+
+  // Rush Mode 1s Countdown Timer
+  useEffect(() => {
+    if (screen !== 'playing' || selectedMode !== 'hora_pico' || activeModal !== 'none') {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setRushTimeLeft((prev) => {
+        if (prev <= 1) {
+          soundEngine.playLevelUp();
+          setScreen('rush_over');
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [screen, selectedMode, activeModal]);
+
+  // Simulation loop: patience decay & spawning new customers
+  useEffect(() => {
+    if (screen !== 'playing' || activeModal !== 'none') return;
+
+    const { patienceDecayPerTick, spawnChance } = getModePatienceAndSpawn(
+      selectedMode,
+      currentDay,
+      endlessServed,
+    );
+
+    const interval = window.setInterval(() => {
+      setCustomers((prev) => {
+        let leftCount = 0;
+        const updated = prev
+          .map((c) => {
+            if (c.mood === 'served') return c;
+            const nextPatience = c.patience - patienceDecayPerTick;
+            if (nextPatience <= 0) {
+              leftCount += 1;
+            }
+            return { ...c, patience: nextPatience };
+          })
+          .filter((c) => c.patience > 0);
+
+        if (leftCount > 0) {
+          if (selectedMode === 'hora_pico') {
+            setRushCombo(0);
+          } else if (selectedMode === 'infinito') {
+            soundEngine.playOops();
+            setEndlessLives((lives) => {
+              const nextLives = Math.max(0, lives - leftCount);
+              if (nextLives === 0) {
+                setScreen('endless_over');
+              }
+              return nextLives;
+            });
+          }
+        }
+
+        if (updated.length < 3 && Math.random() < spawnChance) {
+          const occupied = new Set(updated.map((c) => c.slotIndex));
+          const freeSlots = [0, 1, 2].filter((s) => !occupied.has(s));
+          if (freeSlots.length > 0) {
+            const chosenSlot = freeSlots[Math.floor(Math.random() * freeSlots.length)];
+            const newOrder = createCustomerOrder(
+              chosenSlot,
+              saveRef.current.unlockedRecipes,
+              updated.map((c) => c.characterId),
+            );
+            return [...updated, newOrder];
+          }
+        }
+        return updated;
+      });
+    }, 250);
+
+    return () => window.clearInterval(interval);
+  }, [screen, activeModal, selectedMode, currentDay, endlessServed]);
+
+  const deliverToCustomer = useCallback(
+    (orderId: string, recipeToDeliver: RecipeDef) => {
+      if (autoDeliverTimerRef.current !== null) {
+        window.clearTimeout(autoDeliverTimerRef.current);
+        autoDeliverTimerRef.current = null;
+      }
+
+      const target = customersRef.current.find(
+        (c) =>
+          c.instanceId === orderId &&
+          c.recipeId === recipeToDeliver.id &&
+          c.mood !== 'served',
+      );
+      if (!target) return;
+
+      const result = applyOrderDelivery(saveRef.current, target);
+
+      let extraCoins = 0;
+      if (selectedMode === 'hora_pico') {
+        const nextCombo = rushCombo + 1;
+        extraCoins = Math.min(20, (nextCombo - 1) * 4);
+        setRushCombo(nextCombo);
+        setRushBestCombo((b) => Math.max(b, nextCombo));
+        setRushServed((s) => {
+          const nextServed = s + 1;
+          setSave((prev) => ({
+            ...result.nextSave,
+            coins: result.nextSave.coins + extraCoins,
+            bestRushServed: Math.max(prev.bestRushServed, nextServed),
+          }));
+          return nextServed;
+        });
+        setRushCoins((c) => c + result.coinsEarned + extraCoins);
+      } else if (selectedMode === 'infinito') {
+        const nextEndless = endlessServed + 1;
+        const reachedNewWave = nextEndless % 5 === 0;
+        extraCoins = reachedNewWave ? 15 : 0;
+        setEndlessServed(nextEndless);
+        setEndlessCoins((c) => c + result.coinsEarned + extraCoins);
+        setSave((prev) => ({
+          ...result.nextSave,
+          coins: result.nextSave.coins + extraCoins,
+          bestEndlessServed: Math.max(prev.bestEndlessServed, nextEndless),
+        }));
+        if (reachedNewWave) {
+          const newWave = getEndlessWaveConfig(nextEndless).wave;
+          showUnlockNotice(`¡Ronda ${newWave} en Infinito! +15 Lazos`);
+        }
+      } else {
+        setSave(result.nextSave);
+      }
+
+      if (result.leveledUp) {
+        soundEngine.playLevelUp();
+      } else {
+        soundEngine.playDeliverSuccess(result.isFavorite);
+      }
+
+      if (result.newlyUnlockedRecipes.length > 0) {
+        showUnlockNotice(
+          `¡Nueva receta desbloqueada: ${result.newlyUnlockedRecipes[0].name}!`,
+        );
+      } else if (result.unlockedGift) {
+        showUnlockNotice(`¡Regalo especial obtenido: ${result.unlockedGift}!`);
+      } else if (result.newlyCompletedDailyQuests.length > 0) {
+        showUnlockNotice(
+          `¡Logro diario listo: ${result.newlyCompletedDailyQuests[0]}!`,
+        );
+      }
+
+      const rewardId = `rw_${Date.now()}_${Math.random()}`;
+      setRewards((r) => [
+        ...r,
+        {
+          id: rewardId,
+          slotIndex: target.slotIndex,
+          coins: result.coinsEarned + extraCoins,
+          hearts: result.heartsEarned,
+        },
+      ]);
+      window.setTimeout(() => {
+        setRewards((r) => r.filter((item) => item.id !== rewardId));
+      }, 1250);
+
+      const slotXRatio = target.slotIndex === 0 ? 0.2 : target.slotIndex === 1 ? 0.5 : 0.8;
+      particleRef.current?.burst(
+        result.isFavorite ? 'favorite' : 'deliver',
+        slotXRatio,
+        0.4,
+      );
+
+      setKittyCelebrating(true);
+      window.setTimeout(() => setKittyCelebrating(false), 650);
+
+      setCraftedRecipe(null);
+      setTray([]);
+
+      setCustomers((prevCustomers) =>
+        prevCustomers.map((c) =>
+          c.instanceId === orderId
+            ? { ...c, mood: 'served', servedPhrase: result.servedPhrase }
+            : c,
+        ),
+      );
+
+      if (selectedMode === 'niveles') {
+        const nextCount = dayOrdersServed + 1;
+        setDayOrdersServed(nextCount);
+        if (nextCount >= dayConfig.targetOrders) {
+          const nextHighest = Math.max(saveRef.current.highestDay, currentDay + 1);
+          const bonus = dayConfig.clearBonusCoins;
+          setLastClearBonus(bonus);
+          setSave((prev) => {
+            const { unlockedRecipes } = computeUnlockedRecipes(
+              prev.friendships,
+              prev.unlockedRecipes,
+              nextHighest,
+            );
+            return {
+              ...prev,
+              coins: prev.coins + bonus,
+              highestDay: nextHighest,
+              unlockedRecipes,
+            };
+          });
+          window.setTimeout(() => {
+            soundEngine.playLevelUp();
+            setScreen('level_clear');
+          }, 950);
+        }
+      }
+
+      window.setTimeout(() => {
+        setCustomers((curr) => curr.filter((c) => c.instanceId !== orderId));
+      }, 1150);
+    },
+    [
+      selectedMode,
+      rushCombo,
+      endlessServed,
+      dayOrdersServed,
+      dayConfig,
+      currentDay,
+      showUnlockNotice,
+    ],
+  );
+
+  const handleAddIngredient = useCallback(
+    (ingId: IngredientId) => {
+      soundEngine.unlock();
+
+      const baseTray = craftedRecipe ? [] : tray;
+      if (craftedRecipe) {
+        setCraftedRecipe(null);
+      }
+
+      if (baseTray.length >= 3) return;
+
+      const nextTray = [...baseTray, ingId];
+      const evalResult = evaluateIngredientSequence(
+        nextTray,
+        saveRef.current.unlockedRecipes,
+      );
+
+      if (evalResult.status === 'matched') {
+        soundEngine.playCraftSparkle();
+        setTray(nextTray);
+        setCraftedRecipe(evalResult.recipe);
+        setSave((prev) => recordDiscoveredRecipe(prev, evalResult.recipe.id));
+        particleRef.current?.burst('craft', 0.5, 0.58);
+        setKittyCelebrating(true);
+        window.setTimeout(() => setKittyCelebrating(false), 550);
+
+        const matchingCustomers = customers
+          .filter((c) => c.recipeId === evalResult.recipe.id && c.mood !== 'served')
+          .sort((a, b) => a.patience - b.patience);
+
+        if (matchingCustomers.length > 0) {
+          const targetId = matchingCustomers[0].instanceId;
+          if (autoDeliverTimerRef.current !== null) {
+            window.clearTimeout(autoDeliverTimerRef.current);
+          }
+          autoDeliverTimerRef.current = window.setTimeout(() => {
+            deliverToCustomer(targetId, evalResult.recipe);
+          }, 420);
+        }
+      } else if (evalResult.status === 'partial') {
+        soundEngine.playIngredient(nextTray.length - 1);
+        setTray(nextTray);
+      } else {
+        soundEngine.playOops();
+        setTray(nextTray);
+        setTrayError(true);
+        window.setTimeout(() => {
+          setTrayError(false);
+          setTray([]);
+        }, 420);
+      }
+    },
+    [craftedRecipe, tray, customers, deliverToCustomer],
+  );
+
+  const handleClearTray = useCallback(() => {
+    soundEngine.playClick();
+    if (autoDeliverTimerRef.current !== null) {
+      window.clearTimeout(autoDeliverTimerRef.current);
+      autoDeliverTimerRef.current = null;
+    }
+    setTray([]);
+    setCraftedRecipe(null);
+    setTrayError(false);
+  }, []);
+
+  const handleServeCustomer = useCallback(
+    (instanceId: string) => {
+      if (!craftedRecipe) return;
+      deliverToCustomer(instanceId, craftedRecipe);
+    },
+    [craftedRecipe, deliverToCustomer],
+  );
+
+  const handleDeliverCraftedBtn = useCallback(() => {
+    if (!craftedRecipe) return;
+    const match = customers
+      .filter((c) => c.recipeId === craftedRecipe.id && c.mood !== 'served')
+      .sort((a, b) => a.patience - b.patience)[0];
+    if (match) {
+      deliverToCustomer(match.instanceId, craftedRecipe);
+    }
+  }, [craftedRecipe, customers, deliverToCustomer]);
+
+  const handleBuyOrEquip = useCallback((decorId: DecorId) => {
+    soundEngine.playClick();
+    setSave((prev) => {
+      const res = purchaseOrEquipDecor(prev, decorId);
+      if (res.action === 'purchased_and_equipped') {
+        soundEngine.playCraftSparkle();
+      }
+      return res.nextSave;
+    });
+  }, []);
+
+  const handleClaimDailyQuest = useCallback(
+    (questId: string) => {
+      soundEngine.playLevelUp();
+      setSave((prev) => {
+        const res = claimDailyQuestReward(prev, questId);
+        if (res.claimedCoins > 0) {
+          showUnlockNotice(`¡Logro diario cobrado: +${res.claimedCoins} Lazos!`);
+        }
+        return res.nextSave;
+      });
+    },
+    [showUnlockNotice],
+  );
+
+  const handleClaimMilestone = useCallback(
+    (milestoneId: string) => {
+      soundEngine.playLevelUp();
+      setSave((prev) => {
+        const res = claimMilestoneReward(prev, milestoneId);
+        if (res.claimedCoins > 0) {
+          showUnlockNotice(`¡Meta completada: +${res.claimedCoins} Lazos!`);
+        }
+        return res.nextSave;
+      });
+    },
+    [showUnlockNotice],
+  );
+
+  const matchingCraftedExists =
+    craftedRecipe !== null &&
+    customers.some((c) => c.recipeId === craftedRecipe.id && c.mood !== 'served');
+
+  return (
+    <div className="relative flex h-dvh w-full items-center justify-center overflow-hidden bg-[#FFE4EC]">
+      <OrientationLock />
+
+      <div className="relative flex h-full w-full max-w-2xl flex-col overflow-hidden bg-[#FFF9F2] sm:h-[95dvh] sm:max-h-[880px] sm:rounded-[32px] sm:border-[4px] sm:border-[#5C4033] sm:shadow-[0_12px_0_#5C4033]">
+        {screen === 'title' ? (
+          <TitleScreen
+            muted={save.muted}
+            totalCoins={save.coins}
+            totalServed={save.totalServed}
+            highestDay={save.highestDay}
+            bestRushServed={save.bestRushServed}
+            bestEndlessServed={save.bestEndlessServed}
+            readyDailyCount={readyDailyCount}
+            readyMilestonesCount={readyMilestonesCount}
+            discoveredRecipesCount={save.discoveredRecipes.length}
+            totalRecipesCount={RECIPES.length}
+            savedSession={savedSession}
+            selectedMode={selectedMode}
+            onSelectMode={(m) => {
+              soundEngine.playClick();
+              setSelectedMode(m);
+            }}
+            onOpenCollection={(tab) => {
+              soundEngine.playClick();
+              setCollectionTab(tab);
+              setActiveModal('collection');
+            }}
+            onResumeSession={handleResumeSession}
+            onRequestReset={() => {
+              soundEngine.playClick();
+              setConfirmResetOpen(true);
+            }}
+            onStart={handleStartFromTitle}
+            onToggleMute={handleToggleMute}
+          />
+        ) : (
+          <>
+            {/* Compact Top Game HUD */}
+            <header className="flex h-13 shrink-0 items-center justify-between gap-2 border-b-[2.5px] border-[#5C4033] bg-[#FFFDD0] px-3 sm:px-4">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className="flex items-center gap-1"
+                  aria-label={`Lazos dorados: ${save.coins}`}
+                >
+                  <GoldenBowIcon className="h-5 w-5 shrink-0" />
+                  <span
+                    data-testid="coins-count"
+                    className="font-display text-base font-bold text-[#5C4033] tabular-nums"
+                  >
+                    {save.coins}
+                  </span>
+                </div>
+                <span aria-hidden="true" className="text-[#8B6554]">·</span>
+                <div
+                  className="flex items-center gap-1"
+                  aria-label={`Corazones de amistad: ${save.totalHearts}`}
+                >
+                  <Heart className="h-4 w-4 shrink-0 fill-[#FF5C8A] text-[#5C4033]" />
+                  <span
+                    data-testid="hearts-count"
+                    className="font-display text-base font-bold text-[#5C4033] tabular-nums"
+                  >
+                    {save.totalHearts}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setCollectionTab('diarios');
+                    setActiveModal('collection');
+                  }}
+                  aria-label="Abrir logros diarios y amistad"
+                  className="flex min-h-[44px] items-center gap-1 rounded-xl border-2 border-[#5C4033] bg-[#FFD1DC] px-2.5 text-xs font-extrabold text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                >
+                  <Users className="h-4 w-4" />
+                  <span className="hidden sm:inline">
+                    {totalReadyCount > 0 ? `Logros (${totalReadyCount})` : 'Logros'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setActiveModal('shop');
+                  }}
+                  aria-label="Abrir tienda de decoración"
+                  className="flex min-h-[44px] items-center gap-1 rounded-xl border-2 border-[#5C4033] bg-white px-2.5 text-xs font-extrabold text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                >
+                  <ShoppingBag className="h-4 w-4" />
+                  <span className="hidden sm:inline">Tienda</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleMute}
+                  aria-label={save.muted ? 'Activar sonido' : 'Silenciar sonido'}
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-2 border-[#5C4033] bg-white text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                >
+                  {save.muted ? (
+                    <VolumeX className="h-4 w-4" />
+                  ) : (
+                    <Volume2 className="h-4 w-4" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setScreen((s) => (s === 'paused' ? 'playing' : 'paused'));
+                  }}
+                  aria-label={screen === 'paused' ? 'Reanudar juego' : 'Pausar juego'}
+                  className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl border-2 border-[#5C4033] bg-white text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                >
+                  {screen === 'paused' ? (
+                    <Play className="h-4 w-4" />
+                  ) : (
+                    <Pause className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </header>
+
+            {/* Slim Mode Progress Sub-Strip */}
+            <div className="flex h-7 shrink-0 items-center justify-between border-b-2 border-[#5C4033]/25 bg-[#FFF9F2] px-3 text-[11px] font-extrabold text-[#5C4033] sm:px-4">
+              {selectedMode === 'niveles' ? (
+                <>
+                  <span data-testid="mode-label">
+                    Día {currentDay} · {dayConfig.title}
+                  </span>
+                  <span
+                    data-testid="level-progress"
+                    className="text-[#E0284F] tabular-nums"
+                  >
+                    Meta: {dayOrdersServed}/{dayConfig.targetOrders} pedidos
+                  </span>
+                </>
+              ) : selectedMode === 'hora_pico' ? (
+                <>
+                  <span className="flex items-center gap-1" data-testid="mode-label">
+                    <Clock className="h-3.5 w-3.5 text-[#E0284F]" />
+                    <span data-testid="rush-timer" className="tabular-nums">
+                      Tiempo: {rushTimeLeft}s
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-2 tabular-nums">
+                    <span>Pedidos: {rushServed}</span>
+                    {rushCombo > 1 && (
+                      <span className="text-[#E0284F]">Combo x{rushCombo}</span>
+                    )}
+                  </span>
+                </>
+              ) : selectedMode === 'infinito' ? (
+                <>
+                  <span className="flex items-center gap-1" data-testid="mode-label">
+                    <InfinityIcon className="h-3.5 w-3.5 text-[#E0284F]" />
+                    <span data-testid="endless-wave" className="tabular-nums">
+                      Infinito · Ronda {endlessConfig.wave}
+                    </span>
+                  </span>
+                  <span className="flex items-center gap-2 tabular-nums">
+                    <span data-testid="endless-served">
+                      Pedidos: {endlessServed}
+                    </span>
+                    <span
+                      className="text-[#E0284F]"
+                      aria-label={`Vidas restantes: ${endlessLives}`}
+                    >
+                      {'♥'.repeat(endlessLives)}
+                      {'♡'.repeat(ENDLESS_MAX_LIVES - endlessLives)}
+                    </span>
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span data-testid="mode-label">Modo Relajado · Café Libre</span>
+                  <span className="text-[#8B6554] tabular-nums">
+                    {save.totalServed} pedidos totales
+                  </span>
+                </>
+              )}
+            </div>
+
+            <CafeScene
+              decor={save.equippedDecor}
+              customers={customers}
+              craftedRecipe={craftedRecipe}
+              kittyCelebrating={kittyCelebrating}
+              rewards={rewards}
+              onServeCustomer={handleServeCustomer}
+            />
+
+            <KitchenStation
+              tray={tray}
+              craftedRecipe={craftedRecipe}
+              trayError={trayError}
+              unlockedRecipes={save.unlockedRecipes}
+              onAddIngredient={handleAddIngredient}
+              onClearTray={handleClearTray}
+              onDeliverCrafted={handleDeliverCraftedBtn}
+              canDeliverCrafted={matchingCraftedExists}
+            />
+
+            {activeModal === 'shop' && (
+              <ShopModal
+                coins={save.coins}
+                ownedDecor={save.ownedDecor}
+                equippedDecor={save.equippedDecor}
+                onBuyOrEquip={handleBuyOrEquip}
+                onClose={() => {
+                  soundEngine.playClick();
+                  setActiveModal('none');
+                }}
+              />
+            )}
+
+            {/* Level Clear Modal */}
+            {screen === 'level_clear' && (
+              <div
+                className="fixed inset-0 z-40 flex items-center justify-center bg-[#5C4033]/50 p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="level-clear-title"
+              >
+                <div className="w-full max-w-xs rounded-[28px] border-[3px] border-[#5C4033] bg-[#FFF9F2] p-6 text-center shadow-[0_8px_0_#5C4033] animate-kawaii-pop">
+                  <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-2xl border-2 border-[#5C4033] bg-[#FFD1DC]">
+                    <Sparkles className="h-6 w-6 text-[#E0284F]" />
+                  </div>
+                  <h2
+                    id="level-clear-title"
+                    className="font-display text-2xl font-bold text-[#5C4033]"
+                  >
+                    ¡Día {currentDay} Superado!
+                  </h2>
+                  <p className="mt-1 text-xs font-bold text-[#8B6554]">
+                    {dayConfig.title} · {dayConfig.targetOrders} pedidos completados
+                  </p>
+                  <div className="mt-3 flex items-center justify-center gap-1.5 rounded-2xl border-2 border-[#5C4033]/30 bg-[#FFFDD0] py-2 text-sm font-extrabold text-[#5C4033] tabular-nums">
+                    <span>Bono del día: +{lastClearBonus}</span>
+                    <GoldenBowIcon className="h-4 w-4" />
+                  </div>
+                  <div className="mt-5 flex flex-col gap-2.5">
+                    <button
+                      type="button"
+                      data-start="true"
+                      onClick={handleNextDay}
+                      className="font-display min-h-[48px] rounded-2xl border-[2.5px] border-[#5C4033] bg-[#E0284F] text-base font-bold text-white shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                    >
+                      Siguiente Día (Día {currentDay + 1})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        soundEngine.stopMusic();
+                        setScreen('title');
+                      }}
+                      className="min-h-[44px] rounded-2xl border-[2.5px] border-[#5C4033] bg-[#FFFDD0] text-sm font-extrabold text-[#5C4033] shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                    >
+                      Cambiar Modo
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Rush Over Modal */}
+            {screen === 'rush_over' && (
+              <div
+                className="fixed inset-0 z-40 flex items-center justify-center bg-[#5C4033]/50 p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="rush-over-title"
+              >
+                <div className="w-full max-w-xs rounded-[28px] border-[3px] border-[#5C4033] bg-[#FFF9F2] p-6 text-center shadow-[0_8px_0_#5C4033] animate-kawaii-pop">
+                  <h2
+                    id="rush-over-title"
+                    className="font-display text-2xl font-bold text-[#5C4033]"
+                  >
+                    ¡Fin de Hora Pico!
+                  </h2>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-extrabold text-[#5C4033] tabular-nums">
+                    <div className="rounded-xl border-2 border-[#5C4033]/25 bg-white p-2">
+                      <p className="text-[10px] text-[#8B6554]">Pedidos</p>
+                      <p className="font-display text-lg">{rushServed}</p>
+                    </div>
+                    <div className="rounded-xl border-2 border-[#5C4033]/25 bg-white p-2">
+                      <p className="text-[10px] text-[#8B6554]">Mejor Combo</p>
+                      <p className="font-display text-lg">x{rushBestCombo}</p>
+                    </div>
+                    <div className="rounded-xl border-2 border-[#5C4033]/25 bg-[#FFFDD0] p-2">
+                      <p className="text-[10px] text-[#8B6554]">Lazos Ganados</p>
+                      <p className="font-display text-lg">+{rushCoins}</p>
+                    </div>
+                    <div className="rounded-xl border-2 border-[#5C4033]/25 bg-[#FFD1DC] p-2">
+                      <p className="text-[10px] text-[#8B6554]">Récord</p>
+                      <p className="font-display text-lg">{save.bestRushServed}</p>
+                    </div>
+                  </div>
+                  <div className="mt-5 flex flex-col gap-2.5">
+                    <button
+                      type="button"
+                      data-start="true"
+                      onClick={() => startSession('hora_pico')}
+                      className="font-display min-h-[48px] rounded-2xl border-[2.5px] border-[#5C4033] bg-[#E0284F] text-base font-bold text-white shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                    >
+                      Jugar Otra Vez
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        soundEngine.stopMusic();
+                        setScreen('title');
+                      }}
+                      className="min-h-[44px] rounded-2xl border-[2.5px] border-[#5C4033] bg-[#FFFDD0] text-sm font-extrabold text-[#5C4033] shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                    >
+                      Cambiar Modo
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Endless Over Modal */}
+            {screen === 'endless_over' && (
+              <div
+                className="fixed inset-0 z-40 flex items-center justify-center bg-[#5C4033]/50 p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="endless-over-title"
+              >
+                <div className="w-full max-w-xs rounded-[28px] border-[3px] border-[#5C4033] bg-[#FFF9F2] p-6 text-center shadow-[0_8px_0_#5C4033] animate-kawaii-pop">
+                  <h2
+                    id="endless-over-title"
+                    className="font-display text-2xl font-bold text-[#5C4033]"
+                  >
+                    ¡Fin de Turno Infinito!
+                  </h2>
+                  <div className="mt-3 grid grid-cols-2 gap-2 text-xs font-extrabold text-[#5C4033] tabular-nums">
+                    <div className="rounded-xl border-2 border-[#5C4033]/25 bg-white p-2">
+                      <p className="text-[10px] text-[#8B6554]">Pedidos</p>
+                      <p className="font-display text-lg">{endlessServed}</p>
+                    </div>
+                    <div className="rounded-xl border-2 border-[#5C4033]/25 bg-white p-2">
+                      <p className="text-[10px] text-[#8B6554]">Ronda</p>
+                      <p className="font-display text-lg">{endlessConfig.wave}</p>
+                    </div>
+                    <div className="rounded-xl border-2 border-[#5C4033]/25 bg-[#FFFDD0] p-2">
+                      <p className="text-[10px] text-[#8B6554]">Lazos Ganados</p>
+                      <p className="font-display text-lg">+{endlessCoins}</p>
+                    </div>
+                    <div className="rounded-xl border-2 border-[#5C4033]/25 bg-[#FFD1DC] p-2">
+                      <p className="text-[10px] text-[#8B6554]">Récord</p>
+                      <p className="font-display text-lg">{save.bestEndlessServed}</p>
+                    </div>
+                  </div>
+                  <div className="mt-5 flex flex-col gap-2.5">
+                    <button
+                      type="button"
+                      data-start="true"
+                      onClick={() => startSession('infinito')}
+                      className="font-display min-h-[48px] rounded-2xl border-[2.5px] border-[#5C4033] bg-[#E0284F] text-base font-bold text-white shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                    >
+                      Jugar Otra Vez
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        soundEngine.stopMusic();
+                        setScreen('title');
+                      }}
+                      className="min-h-[44px] rounded-2xl border-[2.5px] border-[#5C4033] bg-[#FFFDD0] text-sm font-extrabold text-[#5C4033] shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                    >
+                      Cambiar Modo
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Pause Modal */}
+            {screen === 'paused' && activeModal === 'none' && (
+              <div
+                className="fixed inset-0 z-40 flex items-center justify-center bg-[#5C4033]/50 p-4"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="pause-modal-title"
+              >
+                <div className="w-full max-w-xs rounded-[28px] border-[3px] border-[#5C4033] bg-[#FFF9F2] p-6 text-center shadow-[0_8px_0_#5C4033] animate-kawaii-pop">
+                  <h2
+                    id="pause-modal-title"
+                    className="font-display text-2xl font-bold text-[#5C4033]"
+                  >
+                    Juego en Pausa
+                  </h2>
+                  <p className="mt-1 text-xs font-bold text-[#8B6554]">
+                    {save.totalServed} pedidos servidos · {save.unlockedRecipes.length}/{RECIPES.length} recetas
+                  </p>
+                  <div className="mt-5 flex flex-col gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setScreen('playing');
+                      }}
+                      className="font-display min-h-[48px] rounded-2xl border-[2.5px] border-[#5C4033] bg-[#E0284F] text-base font-bold text-white shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                    >
+                      Seguir Jugando
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        soundEngine.stopMusic();
+                        setScreen('title');
+                      }}
+                      className="min-h-[44px] rounded-2xl border-[2.5px] border-[#5C4033] bg-[#FFFDD0] text-sm font-extrabold text-[#5C4033] shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                    >
+                      Cambiar Modo / Inicio
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setConfirmResetOpen(true);
+                      }}
+                      className="min-h-[44px] rounded-2xl border-2 border-[#5C4033]/50 bg-[#FFD6E0] text-xs font-extrabold text-[#5C4033] active:translate-y-0.5"
+                    >
+                      Reiniciar partida desde 0
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* Global Toast Notification */}
+        {unlockBanner && (
+          <div
+            role="status"
+            className="pointer-events-none absolute top-20 left-1/2 z-50 -translate-x-1/2 whitespace-nowrap rounded-2xl border-2 border-[#5C4033] bg-[#FFFDD0] px-4 py-1.5 text-xs font-extrabold text-[#5C4033] shadow-[0_4px_0_#5C4033] animate-kawaii-pop"
+          >
+            {unlockBanner}
+          </div>
+        )}
+
+        <ParticleOverlay ref={particleRef} />
+
+        {activeModal === 'collection' && (
+          <CollectionModal
+            save={save}
+            initialTab={collectionTab}
+            onClaimDailyQuest={handleClaimDailyQuest}
+            onClaimMilestone={handleClaimMilestone}
+            onClose={() => {
+              soundEngine.playClick();
+              setActiveModal('none');
+            }}
+          />
+        )}
+
+        {/* Confirm Reset From Zero Modal */}
+        {confirmResetOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#5C4033]/55 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="reset-modal-title"
+          >
+            <div className="w-full max-w-xs rounded-[28px] border-[3px] border-[#5C4033] bg-[#FFF9F2] p-6 text-center shadow-[0_8px_0_#5C4033] animate-kawaii-pop">
+              <h2
+                id="reset-modal-title"
+                className="font-display text-2xl font-bold text-[#5C4033]"
+              >
+                ¿Reiniciar desde 0?
+              </h2>
+              <p className="mt-2 text-xs font-bold leading-relaxed text-[#8B6554]">
+                Se borrará todo tu progreso guardado (lazos, corazones, amigos, recetas descubiertas y tienda) para empezar una partida nueva.
+              </p>
+              <div className="mt-5 flex flex-col gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleConfirmResetFromZero}
+                  className="font-display min-h-[48px] rounded-2xl border-[2.5px] border-[#5C4033] bg-[#E0284F] text-base font-bold text-white shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                >
+                  Sí, reiniciar desde 0
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setConfirmResetOpen(false);
+                  }}
+                  className="min-h-[44px] rounded-2xl border-[2.5px] border-[#5C4033] bg-[#FFFDD0] text-sm font-extrabold text-[#5C4033] shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

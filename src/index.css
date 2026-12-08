@@ -1,0 +1,159 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --kawaii-pink: #FFD1DC;
+    --kawaii-pink-deep: #FF9EB5;
+    --kawaii-cream: #FFFDD0;
+    --kawaii-ivory: #FFF9F2;
+    --kawaii-cherry: #E0284F;
+    --kawaii-choco: #5C4033;
+    --kawaii-choco-soft: #8B6554;
+    --font-display: 'Fredoka', ui-rounded, 'Hiragino Maru Gothic ProN', sans-serif;
+    --font-body: 'Nunito', ui-rounded, system-ui, sans-serif;
+  }
+
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: #FFE4EC;
+    color: #5C4033;
+    font-family: var(--font-body);
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  #root {
+    height: 100%;
+    width: 100%;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes kawaii-bounce {
+  0%, 100% {
+    transform: translateY(0px) scale(1, 1);
+  }
+  50% {
+    transform: translateY(-5px) scale(0.98, 1.02);
+  }
+}
+
+@keyframes kawaii-sway {
+  0%, 100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+
+@keyframes kawaii-pop {
+  0% {
+    transform: scale(0.75);
+    opacity: 0;
+  }
+  65% {
+    transform: scale(1.08);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+
+@keyframes kawaii-float-up {
+  0% {
+    transform: translateY(8px) scale(0.85);
+    opacity: 0;
+  }
+  20% {
+    transform: translateY(0px) scale(1.05);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-34px) scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes kawaii-wobble {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-6px);
+  }
+  75% {
+    transform: translateX(6px);
+  }
+}
+
+@keyframes rotate-phone-hint {
+  0%, 20% {
+    transform: rotate(90deg);
+  }
+  55%, 80% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(90deg);
+  }
+}
+
+.animate-kawaii-bounce {
+  animation: kawaii-bounce 2.4s ease-in-out infinite;
+}
+
+.animate-kawaii-sway {
+  animation: kawaii-sway 3.2s ease-in-out infinite;
+}
+
+.animate-kawaii-pop {
+  animation: kawaii-pop 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-kawaii-float {
+  animation: kawaii-float-up 1.15s ease-out forwards;
+}
+
+.animate-kawaii-wobble {
+  animation: kawaii-wobble 0.28s ease-in-out;
+}
+
+.animate-rotate-phone {
+  animation: rotate-phone-hint 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-kawaii-bounce,
+  .animate-kawaii-sway,
+  .animate-kawaii-pop,
+  .animate-kawaii-float,
+  .animate-kawaii-wobble,
+  .animate-rotate-phone {
+    animation: none !important;
+  }
+}
+
+/* Mandatory landscape blocker on mobile/touch landscape viewports */
+.landscape-blocker {
+  display: none;
+}
+
+@media screen and (orientation: landscape) and (hover: none) and (pointer: coarse) {
+  .landscape-blocker {
+    display: flex;
+  }
+}
