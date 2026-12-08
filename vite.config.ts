@@ -5,9 +5,13 @@ import path from 'path';
 import {defineConfig} from 'vite';
 
 export default defineConfig(() => {
+  const base =
+    process.env.VITE_BASE ||
+    (process.env.GITHUB_ACTIONS === 'true' ? './' : '/');
+
   return {
-    // Relative base path ensures static builds work out of the box on GitHub Pages
-    base: './',
+    // Root '/' supports Vercel & SPA rewrites cleanly; './' applies on GitHub Actions Pages
+    base,
     plugins: [
       react(),
       tailwindcss(),
