@@ -1,13 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CHARACTER_LIST, FRIENDSHIP_PHRASES_BY_LEVEL, INITIAL_SAVE_DATA, RECIPES } from './data';
+import { CHARACTER_LIST, DECOR_ITEMS, FRIENDSHIP_PHRASES_BY_LEVEL, INGREDIENTS, INITIAL_SAVE_DATA, MILESTONES, RECIPES } from './data';
 import {
   applyOrderDelivery,
+  areAllMilestonesCompleted,
+  areRecipeIngredientsUnlocked,
   claimDailyQuestReward,
   claimDailyStreakReward,
   claimMilestoneReward,
   clearActiveSession,
   computeFriendshipLevel,
+  computeUnlockedRecipes,
   createCustomerOrder,
   deliverVipFirstStep,
   ensureDailyStreak,
@@ -16,9 +19,18 @@ import {
   generateDailyQuests,
   getDayConfig,
   getEndlessWaveConfig,
+  getMaxCustomerSlots,
+  getMilestoneProgress,
+  getMilestonesCompletionSummary,
+  getModePatienceAndSpawn,
+  getStarterSlotIndices,
+  getUnlockedIngredients,
+  isIngredientUnlocked,
+  isModeUnlocked,
   isSecretNoteUnlocked,
   loadActiveSession,
   loadSaveData,
+  markGrandFinaleRead,
   markSecretNoteRead,
   persistActiveSession,
   persistSaveData,
@@ -26,6 +38,7 @@ import {
   purchaseOrEquipDecor,
   recordDiscoveredRecipe,
   resetAllGameData,
+  unlockRecipesForDay,
 } from './logic';
 import { ActiveSessionSnapshot, CustomerOrder, SaveData } from './types';
 
@@ -33,7 +46,9 @@ function freshSave(): SaveData {
   return loadSaveData(null);
 }
 
-test('all 8 recipes are uniquely and prefix-free matchable', () => {
+test('all 16 recipes are uniquely and prefix-free matchable', () => {
+  assert.equal(RECIPES.length, 16);
+  assert.equal(INGREDIENTS.length, 8);
   const allIds = RECIPES.map((r) => r.id);
   for (const recipe of RECIPES) {
     // Prefix of length 1..len-1 must be partial
@@ -162,26 +177,26 @@ test('purchaseOrEquipDecor handles buying, equipping, insufficient coins, and st
   };
 
   let save = freshSave(); // starts with 15 coins
-  const fail = purchaseOrEquipDecor(save, 'cielo'); // costs 45
+  const fail = purchaseOrEquipDecor(save, 'cielo'); // costs 165
   assert.equal(fail.action, 'insufficient_coins');
   assert.equal(fail.nextSave.coins, 15);
 
-  save = { ...save, coins: 100 };
+  save = { ...save, coins: 300 };
   const buy = purchaseOrEquipDecor(save, 'cielo');
   assert.equal(buy.action, 'purchased_and_equipped');
-  assert.equal(buy.nextSave.coins, 55);
+  assert.equal(buy.nextSave.coins, 135); // 300 - 165
   assert.equal(buy.nextSave.equippedDecor.wallpaper, 'cielo');
   assert.ok(buy.nextSave.ownedDecor.includes('cielo'));
 
   persistSaveData(mockStorage, buy.nextSave);
   const reloaded = loadSaveData(mockStorage);
-  assert.equal(reloaded.coins, 55);
+  assert.equal(reloaded.coins, 135);
   assert.equal(reloaded.equippedDecor.wallpaper, 'cielo');
   assert.ok(reloaded.ownedDecor.includes('cielo'));
 
   const reequip = purchaseOrEquipDecor(reloaded, 'rosa');
   assert.equal(reequip.action, 'equipped');
-  assert.equal(reequip.nextSave.coins, 55);
+  assert.equal(reequip.nextSave.coins, 135);
   assert.equal(reequip.nextSave.equippedDecor.wallpaper, 'rosa');
 });
 
@@ -413,18 +428,18 @@ test('seasonal themes, Kitty outfits, and garlands buy once, never charge twice,
     },
   };
 
-  let save = { ...freshSave(), coins: 500 };
+  let save = { ...freshSave(), coins: 1000 };
 
   const buyTheme = purchaseOrEquipDecor(save, 'halloween');
   assert.equal(buyTheme.action, 'purchased_and_equipped');
-  assert.equal(buyTheme.nextSave.coins, 390); // 500 - 110
+  assert.equal(buyTheme.nextSave.coins, 725); // 1000 - 275
   assert.equal(buyTheme.nextSave.equippedDecor.theme, 'halloween');
   assert.ok(buyTheme.nextSave.ownedDecor.includes('halloween'));
 
   // Calling purchaseOrEquipDecor again for already-owned item must equip without deducting coins or duplicating
   const rebuyTheme = purchaseOrEquipDecor(buyTheme.nextSave, 'halloween');
   assert.equal(rebuyTheme.action, 'equipped');
-  assert.equal(rebuyTheme.nextSave.coins, 390);
+  assert.equal(rebuyTheme.nextSave.coins, 725);
   assert.equal(
     rebuyTheme.nextSave.ownedDecor.filter((id) => id === 'halloween').length,
     1,
@@ -449,4 +464,269 @@ test('seasonal themes, Kitty outfits, and garlands buy once, never charge twice,
   assert.ok(reloaded.ownedDecor.includes('murcielagos'));
   assert.equal(reloaded.ownedDecor.length, new Set(reloaded.ownedDecor).size);
 });
+
+test('expanded shop catalog has 74 unique designs priced around 160-320 lazos', () => {
+  assert.equal(DECOR_ITEMS.length, 74);
+  const ids = DECOR_ITEMS.map((item) => item.id);
+  assert.equal(new Set(ids).size, 74);
+
+  const paidItems = DECOR_ITEMS.filter((item) => item.price > 0);
+  assert.equal(paidItems.length, 67);
+
+  const totalCost = paidItems.reduce((sum, item) => sum + item.price, 0);
+  assert.ok(totalCost >= 13500 && totalCost <= 16500, `Unexpected totalCost: ${totalCost}`);
+  for (const item of paidItems) {
+    assert.ok(item.price >= 160 && item.price <= 320, `Price out of range for ${item.id}: ${item.price}`);
+  }
+
+  // Verify legacy arcade_dulce migrates seamlessly to jazz_cafe
+  const legacyMap = new Map<string, string>();
+  legacyMap.set(
+    'kittys_sweet_cafe_save_v1',
+    JSON.stringify({
+      ownedDecor: ['clasico', 'arcade_dulce'],
+      equippedDecor: { music: 'arcade_dulce' },
+    }),
+  );
+  const migrated = loadSaveData({ getItem: (k) => legacyMap.get(k) ?? null });
+  assert.ok(migrated.ownedDecor.includes('jazz_cafe'));
+  assert.equal(migrated.equippedDecor.music, 'jazz_cafe');
+});
+
+test('hora_pico uses 4 simultaneous customer slots while other modes keep 3', () => {
+  assert.equal(getMaxCustomerSlots('hora_pico'), 4);
+  assert.deepEqual(getStarterSlotIndices('hora_pico'), [0, 1, 2, 3]);
+
+  assert.equal(getMaxCustomerSlots('niveles'), 3);
+  assert.equal(getMaxCustomerSlots('infinito'), 3);
+  assert.equal(getMaxCustomerSlots('relajado'), 3);
+  assert.deepEqual(getStarterSlotIndices('niveles'), [0, 2]);
+
+  const rush = getModePatienceAndSpawn('hora_pico', 1, 0);
+  assert.ok(rush.spawnChance >= 0.6);
+});
+
+test('ingredients unlock progressively at Day 5 and Day 10 and never start unlocked', () => {
+  assert.equal(isIngredientUnlocked('masa', 1), true);
+  assert.equal(isIngredientUnlocked('miel', 1), false);
+  assert.equal(isIngredientUnlocked('arandanos', 1), false);
+  assert.equal(getUnlockedIngredients(1).length, 6);
+
+  assert.equal(isIngredientUnlocked('miel', 4), false);
+  assert.equal(isIngredientUnlocked('miel', 5), true);
+  assert.equal(isIngredientUnlocked('arandanos', 5), false);
+  assert.equal(getUnlockedIngredients(5).length, 7);
+
+  assert.equal(isIngredientUnlocked('arandanos', 9), false);
+  assert.equal(isIngredientUnlocked('arandanos', 10), true);
+  assert.equal(getUnlockedIngredients(10).length, 8);
+});
+
+test('recipes unlock progressively via friendship and never unlock while their ingredient is locked', () => {
+  const base = freshSave();
+  // Level 1 friendships on Day 1 unlock only starter recipes
+  const lv1 = computeUnlockedRecipes(base.friendships, base.unlockedRecipes, 1);
+  assert.equal(lv1.newlyUnlocked.length, 0);
+  assert.deepEqual(lv1.unlockedRecipes, INITIAL_SAVE_DATA.unlockedRecipes);
+
+  // Even if ALL friends reach Level 5 on Day 1, NO miel or arandanos recipe may unlock!
+  const allLv5 = {
+    mimi: { points: 40, level: 5 },
+    pochin: { points: 40, level: 5 },
+    kuromi: { points: 40, level: 5 },
+    keropi: { points: 40, level: 5 },
+    pingu: { points: 40, level: 5 },
+    pompom: { points: 40, level: 5 },
+    pochacco: { points: 40, level: 5 },
+  };
+  const day1AllLv5 = computeUnlockedRecipes(allLv5, base.unlockedRecipes, 1);
+  assert.deepEqual(
+    day1AllLv5.newlyUnlocked.map((r) => r.id),
+    ['tarta_choco', 'mousse_choco', 'parfait_magico', 'helado_fresa'],
+  );
+  assert.equal(day1AllLv5.unlockedRecipes.length, 8);
+  assert.equal(day1AllLv5.unlockedRecipes.includes('waffle_miel'), false);
+  assert.equal(day1AllLv5.unlockedRecipes.includes('batido_arandanos'), false);
+
+  // Progressive friendship on Day 5 unlocks miel recipes step by step while keeping arandanos locked
+  const d5_1f2 = computeUnlockedRecipes(
+    { ...base.friendships, mimi: { points: 5, level: 2 } },
+    base.unlockedRecipes,
+    5,
+  );
+  assert.ok(d5_1f2.unlockedRecipes.includes('tarta_choco'));
+  assert.ok(d5_1f2.unlockedRecipes.includes('waffle_miel'));
+  assert.equal(d5_1f2.unlockedRecipes.includes('te_miel_matcha'), false);
+  assert.equal(d5_1f2.unlockedRecipes.includes('batido_arandanos'), false);
+
+  const d5_2f3 = computeUnlockedRecipes(
+    {
+      ...base.friendships,
+      mimi: { points: 12, level: 3 },
+      pochin: { points: 12, level: 3 },
+    },
+    d5_1f2.unlockedRecipes,
+    5,
+  );
+  assert.ok(d5_2f3.unlockedRecipes.includes('mousse_choco'));
+  assert.ok(d5_2f3.unlockedRecipes.includes('te_miel_matcha'));
+  assert.equal(d5_2f3.unlockedRecipes.includes('crepa_miel'), false);
+
+  const d5_3f5 = computeUnlockedRecipes(
+    {
+      ...base.friendships,
+      mimi: { points: 35, level: 5 },
+      pochin: { points: 35, level: 5 },
+      kuromi: { points: 35, level: 5 },
+    },
+    d5_2f3.unlockedRecipes,
+    5,
+  );
+  assert.ok(d5_3f5.unlockedRecipes.includes('crepa_miel'));
+  assert.ok(d5_3f5.unlockedRecipes.includes('mocha_miel'));
+  assert.equal(d5_3f5.unlockedRecipes.includes('batido_arandanos'), false);
+
+  // Day 10 unlocks arandanos and progressively unlocks arandanos recipes with friendship
+  const d10_3f5 = unlockRecipesForDay(
+    {
+      ...base,
+      highestDay: 9,
+      unlockedRecipes: d5_3f5.unlockedRecipes,
+      friendships: {
+        ...base.friendships,
+        mimi: { points: 35, level: 5 },
+        pochin: { points: 35, level: 5 },
+        kuromi: { points: 35, level: 5 },
+      },
+    },
+    10,
+  );
+  assert.deepEqual(
+    d10_3f5.newlyUnlockedIngredients.map((i) => i.id),
+    ['arandanos'],
+  );
+  assert.ok(d10_3f5.nextSave.unlockedRecipes.includes('batido_arandanos'));
+  assert.ok(d10_3f5.nextSave.unlockedRecipes.includes('muffin_arandanos'));
+  assert.ok(d10_3f5.nextSave.unlockedRecipes.includes('tartaleta_frutos'));
+  assert.equal(d10_3f5.nextSave.unlockedRecipes.includes('copa_real'), false);
+
+  // 4th friend reaching Lv. 5 on Day 10 unlocks the final recipe copa_real (16/16)
+  const d10_4f5 = computeUnlockedRecipes(
+    {
+      ...d10_3f5.nextSave.friendships,
+      keropi: { points: 35, level: 5 },
+    },
+    d10_3f5.nextSave.unlockedRecipes,
+    10,
+  );
+  assert.deepEqual(d10_4f5.newlyUnlocked.map((r) => r.id), ['copa_real']);
+  assert.equal(d10_4f5.unlockedRecipes.length, 16);
+
+  // Corrupt/legacy save sanitization: locked-ingredient recipes are stripped on Day 1
+  const store = new Map<string, string>();
+  store.set(
+    'kittys_sweet_cafe_save_v1',
+    JSON.stringify({
+      highestDay: 1,
+      unlockedRecipes: ['pastel_fresa', 'waffle_miel', 'copa_real'],
+      friendships: allLv5,
+    }),
+  );
+  const sanitized = loadSaveData({ getItem: (k) => store.get(k) ?? null });
+  assert.equal(sanitized.unlockedRecipes.includes('waffle_miel'), false);
+  assert.equal(sanitized.unlockedRecipes.includes('copa_real'), false);
+  assert.equal(
+    areRecipeIngredientsUnlocked(RECIPES.find((r) => r.id === 'copa_real')!, 1),
+    false,
+  );
+});
+
+test('modes unlock progressively on Days 5, 10, and 20', () => {
+  assert.equal(isModeUnlocked('niveles', 1), true);
+  assert.equal(isModeUnlocked('hora_pico', 1), false);
+  assert.equal(isModeUnlocked('hora_pico', 4), false);
+  assert.equal(isModeUnlocked('hora_pico', 5), true);
+  assert.equal(isModeUnlocked('infinito', 9), false);
+  assert.equal(isModeUnlocked('infinito', 10), true);
+  assert.equal(isModeUnlocked('relajado', 19), false);
+  assert.equal(isModeUnlocked('relajado', 20), true);
+});
+
+test('expanded milestones catalog has 35 unique goals including decor, recipes, friends, and streaks', () => {
+  assert.ok(MILESTONES.length >= 30);
+  const ids = MILESTONES.map((m) => m.id);
+  assert.equal(new Set(ids).size, MILESTONES.length);
+
+  let save: SaveData = {
+    ...freshSave(),
+    discoveredRecipes: ['pastel_fresa', 'matcha_latte', 'choco_cupcake', 'leche_fresa'],
+    dailyStreak: { count: 3, lastDateKey: '2026-12-12', claimedToday: false },
+    ownedDecor: ['clasico', 'rosa', 'ninguna', 'madera', 'sin_guirnalda', 'lazo_rojo', 'clasica', 'cielo', 'menta', 'tulipan'],
+  };
+
+  const decorDef = MILESTONES.find((m) => m.id === 'decor_10')!;
+  assert.equal(getMilestoneProgress(save, decorDef), 10);
+  const claimDecor = claimMilestoneReward(save, 'decor_10');
+  assert.equal(claimDecor.claimedCoins, decorDef.rewardCoins);
+  save = claimDecor.nextSave;
+
+  const recipeDef = MILESTONES.find((m) => m.id === 'recipes_4')!;
+  assert.equal(getMilestoneProgress(save, recipeDef), 4);
+  const claimRecipes = claimMilestoneReward(save, 'recipes_4');
+  assert.equal(claimRecipes.claimedCoins, recipeDef.rewardCoins);
+
+  const streakDef = MILESTONES.find((m) => m.id === 'streak_3')!;
+  assert.equal(getMilestoneProgress(save, streakDef), 3);
+  const claimStreak = claimMilestoneReward(claimRecipes.nextSave, 'streak_3');
+  assert.equal(claimStreak.claimedCoins, streakDef.rewardCoins);
+});
+
+test('areAllMilestonesCompleted activates only when every milestone is completed and markGrandFinaleRead persists', () => {
+  const base = freshSave();
+  assert.equal(areAllMilestonesCompleted(base), false);
+
+  const almostAll: SaveData = {
+    ...base,
+    claimedMilestones: MILESTONES.slice(0, -1).map((m) => m.id),
+  };
+  const partialSummary = getMilestonesCompletionSummary(almostAll);
+  assert.equal(partialSummary.completedCount, MILESTONES.length - 1);
+  assert.equal(partialSummary.allCompleted, false);
+  assert.equal(areAllMilestonesCompleted(almostAll), false);
+
+  const allCompletedByMetrics: SaveData = {
+    ...base,
+    totalServed: 999,
+    totalHearts: 999,
+    highestDay: 30,
+    bestRushServed: 50,
+    bestEndlessServed: 100,
+    ownedDecor: DECOR_ITEMS.map((d) => d.id),
+    discoveredRecipes: RECIPES.map((r) => r.id),
+    dailyStreak: { count: 30, lastDateKey: '2026-12-12', claimedToday: true },
+    friendships: {
+      mimi: { points: 50, level: 5 },
+      pochin: { points: 50, level: 5 },
+      kuromi: { points: 50, level: 5 },
+      keropi: { points: 50, level: 5 },
+      pingu: { points: 50, level: 5 },
+      pompom: { points: 50, level: 5 },
+      pochacco: { points: 50, level: 5 },
+    },
+  };
+  assert.equal(areAllMilestonesCompleted(allCompletedByMetrics), true);
+
+  const readSave = markGrandFinaleRead(allCompletedByMetrics);
+  assert.equal(readSave.grandFinaleRead, true);
+
+  const store = new Map<string, string>();
+  persistSaveData(
+    { setItem: (k, v) => void store.set(k, v) },
+    readSave,
+  );
+  const reloaded = loadSaveData({ getItem: (k) => store.get(k) ?? null });
+  assert.equal(reloaded.grandFinaleRead, true);
+  assert.equal(areAllMilestonesCompleted(reloaded), true);
+});
+
 

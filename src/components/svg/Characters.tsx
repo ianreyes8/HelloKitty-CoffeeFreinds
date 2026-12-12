@@ -17,18 +17,34 @@ export const KittyChefSvg: React.FC<KittyProps> = ({
       ? '#FFF0C2'
       : outfit === 'diadema_fresa'
         ? '#FFC4D6'
-        : outfit === 'gorro_brujita'
-          ? '#D8B4FE'
-          : outfit === 'gorro_santa'
-            ? '#E0284F'
-            : '#FFD1DC';
+        : outfit === 'boina_pastel'
+          ? '#CCF2DC'
+          : outfit === 'gorro_chef'
+            ? '#FFB3C6'
+            : outfit === 'corona_princesa'
+              ? '#E5D4FF'
+              : outfit === 'gorro_brujita'
+                ? '#D8B4FE'
+                : outfit === 'gorro_santa'
+                  ? '#E0284F'
+                  : outfit === 'diadema_conejo'
+                    ? '#E5D4FF'
+                    : outfit === 'boina_matcha'
+                      ? '#F5F7DC'
+                      : outfit === 'lentes_estrella'
+                        ? '#FFB5C8'
+                        : '#FFD1DC';
 
   const pocketFill =
     outfit === 'gorro_brujita'
       ? '#FF922B'
-      : outfit === 'gorro_santa'
+      : outfit === 'gorro_santa' || outfit === 'gorro_chef'
         ? '#FFFFFF'
-        : '#FFFDD0';
+        : outfit === 'boina_matcha'
+          ? '#CCF2DC'
+          : outfit === 'lentes_estrella'
+            ? '#FFF3BF'
+            : '#FFFDD0';
 
   return (
     <svg
@@ -46,10 +62,20 @@ export const KittyChefSvg: React.FC<KittyProps> = ({
         strokeWidth="3.2"
         strokeLinejoin="round"
       />
-      {/* White or mint collar */}
+      {/* White, mint, or gold collar */}
       <path
         d="M46 77 Q60 88 74 77"
-        fill={outfit === 'diadema_fresa' ? '#CCF2DC' : '#FFFFFF'}
+        fill={
+          outfit === 'diadema_fresa'
+            ? '#CCF2DC'
+            : outfit === 'corona_princesa'
+              ? '#FFF3BF'
+              : outfit === 'diadema_conejo'
+                ? '#FFD1DC'
+                : outfit === 'boina_matcha'
+                  ? '#D8F3DC'
+                  : '#FFFFFF'
+        }
         stroke="#5C4033"
         strokeWidth="2.8"
         strokeLinecap="round"
@@ -67,7 +93,17 @@ export const KittyChefSvg: React.FC<KittyProps> = ({
       />
       <path
         d="M60 101 C56 97.5, 55 94.5, 57.5 93.5 C59 93, 60 94.5, 60 94.5 C60 94.5, 61 93, 62.5 93.5 C65 94.5, 64 97.5, 60 101 Z"
-        fill={outfit === 'lazo_dorado' ? '#F59F00' : outfit === 'gorro_brujita' ? '#3B2357' : '#E0284F'}
+        fill={
+          outfit === 'lazo_dorado'
+            ? '#F59F00'
+            : outfit === 'gorro_brujita'
+              ? '#3B2357'
+              : outfit === 'corona_princesa' || outfit === 'diadema_conejo'
+                ? '#9D4EDD'
+                : outfit === 'boina_matcha'
+                  ? '#2D6A4F'
+                  : '#E0284F'
+        }
       />
 
       {/* Little paws */}
@@ -126,6 +162,82 @@ export const KittyChefSvg: React.FC<KittyProps> = ({
           <rect x="-22" y="1" width="40" height="7" rx="3.5" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2.4" />
           <circle cx="23" cy="-3" r="5" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2.2" />
         </g>
+      ) : outfit === 'boina_pastel' ? (
+        <g transform="translate(61, 21) rotate(9)">
+          <path d="M-1 -12 L2 -17" stroke="#5C4033" strokeWidth="2.6" strokeLinecap="round" />
+          <path
+            d="M-21 3 C-24 -11, 22 -14, 22 2 C22 7, -18 8, -21 3 Z"
+            fill="#FF85A1"
+            stroke="#5C4033"
+            strokeWidth="2.6"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M-16 4 C-6 1, 8 1, 18 4"
+            stroke="#5C4033"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </g>
+      ) : outfit === 'gorro_chef' ? (
+        <g transform="translate(60, 23)">
+          <path
+            d="M-17 0 C-23 -8, -14 -19, -5 -16 C-2 -22, 6 -22, 9 -16 C18 -18, 23 -7, 17 0 Z"
+            fill="#FFFFFF"
+            stroke="#5C4033"
+            strokeWidth="2.6"
+            strokeLinejoin="round"
+          />
+          <rect
+            x="-16"
+            y="-2"
+            width="32"
+            height="7"
+            rx="2.5"
+            fill="#FFFFFF"
+            stroke="#5C4033"
+            strokeWidth="2.5"
+          />
+          <path d="M-6 -12 L-5 -3 M0 -14 L0 -3 M6 -12 L5 -3" stroke="#5C4033" strokeWidth="1.6" strokeLinecap="round" opacity="0.55" />
+        </g>
+      ) : outfit === 'corona_princesa' ? (
+        <g transform="translate(60, 23)">
+          <path
+            d="M-16 3 L-18 -10 L-7 -2 L0 -14 L7 -2 L18 -10 L16 3 Z"
+            fill="#FFD166"
+            stroke="#5C4033"
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+          />
+          <circle cx="-18" cy="-11" r="2.2" fill="#FFF3BF" stroke="#5C4033" strokeWidth="1.4" />
+          <circle cx="0" cy="-15" r="2.5" fill="#FFF3BF" stroke="#5C4033" strokeWidth="1.4" />
+          <circle cx="18" cy="-11" r="2.2" fill="#FFF3BF" stroke="#5C4033" strokeWidth="1.4" />
+          <path
+            d="M0 -1 C-2.5 -3.5, -3 -5.5, -1.5 -6.2 C-0.5 -6.6, 0 -5.5, 0 -5.5 C0 -5.5, 0.5 -6.6, 1.5 -6.2 C3 -5.5, 2.5 -3.5, 0 -1 Z"
+            fill="#FF476F"
+          />
+        </g>
+      ) : outfit === 'diadema_conejo' ? (
+        <g transform="translate(60, 22)">
+          <path d="M-20 4 Q0 -4 20 4" stroke="#E5D4FF" strokeWidth="4.2" strokeLinecap="round" />
+          <ellipse cx="-10" cy="-10" rx="5.5" ry="13" transform="rotate(-10 -10 -10)" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2.4" />
+          <ellipse cx="-10" cy="-9" rx="2.6" ry="8" transform="rotate(-10 -10 -9)" fill="#FF9EB5" />
+          <ellipse cx="10" cy="-10" rx="5.5" ry="13" transform="rotate(10 10 -10)" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2.4" />
+          <ellipse cx="10" cy="-9" rx="2.6" ry="8" transform="rotate(10 10 -9)" fill="#FF9EB5" />
+          <circle cx="0" cy="-1" r="3.4" fill="#FF9EB5" stroke="#5C4033" strokeWidth="2" />
+        </g>
+      ) : outfit === 'boina_matcha' ? (
+        <g transform="translate(61, 21) rotate(8)">
+          <path d="M-2 -11 Q2 -18 8 -16 Q4 -10 -2 -11 Z" fill="#52B788" stroke="#244237" strokeWidth="2" strokeLinejoin="round" />
+          <path
+            d="M-21 3 C-24 -11, 22 -14, 22 2 C22 7, -18 8, -21 3 Z"
+            fill="#74C69D"
+            stroke="#244237"
+            strokeWidth="2.6"
+            strokeLinejoin="round"
+          />
+          <path d="M-16 4 C-6 1, 8 1, 18 4" stroke="#244237" strokeWidth="2" strokeLinecap="round" />
+        </g>
       ) : outfit === 'diadema_fresa' ? (
         <g transform="translate(34, 25) rotate(-14)">
           {/* Little strawberry clip with green leaves */}
@@ -144,14 +256,26 @@ export const KittyChefSvg: React.FC<KittyProps> = ({
         <g transform="translate(33, 25) rotate(-18)">
           <path
             d="M-3 0 C-13 -9, -17 6, -3 4 Z"
-            fill={outfit === 'lazo_dorado' ? '#FFD166' : '#E0284F'}
+            fill={
+              outfit === 'lazo_dorado'
+                ? '#FFD166'
+                : outfit === 'lentes_estrella'
+                  ? '#FF7AA2'
+                  : '#E0284F'
+            }
             stroke="#5C4033"
             strokeWidth="2.6"
             strokeLinejoin="round"
           />
           <path
             d="M3 0 C13 -9, 17 6, 3 4 Z"
-            fill={outfit === 'lazo_dorado' ? '#FFD166' : '#E0284F'}
+            fill={
+              outfit === 'lazo_dorado'
+                ? '#FFD166'
+                : outfit === 'lentes_estrella'
+                  ? '#FF7AA2'
+                  : '#E0284F'
+            }
             stroke="#5C4033"
             strokeWidth="2.6"
             strokeLinejoin="round"
@@ -160,7 +284,13 @@ export const KittyChefSvg: React.FC<KittyProps> = ({
             cx="0"
             cy="2"
             r="4.5"
-            fill={outfit === 'lazo_dorado' ? '#FFF3BF' : '#FF476F'}
+            fill={
+              outfit === 'lazo_dorado'
+                ? '#FFF3BF'
+                : outfit === 'lentes_estrella'
+                  ? '#FFE066'
+                  : '#FF476F'
+            }
             stroke="#5C4033"
             strokeWidth="2.6"
           />
@@ -190,6 +320,29 @@ export const KittyChefSvg: React.FC<KittyProps> = ({
           <ellipse cx="76" cy="53" rx="3.4" ry="4.4" fill="#5C4033" />
           <circle cx="75" cy="51.2" r="1.2" fill="#FFFFFF" />
         </>
+      )}
+
+      {/* Star Pop Sunglasses for lentes_estrella */}
+      {outfit === 'lentes_estrella' && (
+        <g>
+          <polygon
+            points="44,41 47.4,48.5 55.5,49.4 49.5,54.8 51.2,62.8 44,58.6 36.8,62.8 38.5,54.8 32.5,49.4 40.6,48.5"
+            fill="#FF7AA2"
+            fillOpacity="0.45"
+            stroke="#FF476F"
+            strokeWidth="2.3"
+            strokeLinejoin="round"
+          />
+          <polygon
+            points="76,41 79.4,48.5 87.5,49.4 81.5,54.8 83.2,62.8 76,58.6 68.8,62.8 70.5,54.8 64.5,49.4 72.6,48.5"
+            fill="#FF7AA2"
+            fillOpacity="0.45"
+            stroke="#FF476F"
+            strokeWidth="2.3"
+            strokeLinejoin="round"
+          />
+          <line x1="53" y1="51" x2="67" y2="51" stroke="#FF476F" strokeWidth="2.3" strokeLinecap="round" />
+        </g>
       )}
 
       {/* Rosy cheeks */}

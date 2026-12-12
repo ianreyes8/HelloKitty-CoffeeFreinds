@@ -4,6 +4,7 @@ import {
   DECOR_ITEMS,
   DEFAULT_OWNED_DECOR,
   FRIENDSHIP_PHRASES_BY_LEVEL,
+  INGREDIENTS,
   INITIAL_SAVE_DATA,
   MILESTONES,
   RECIPES,
@@ -17,12 +18,25 @@ import {
   DailyQuestState,
   DecorId,
   GameMode,
+  IngredientDef,
   IngredientId,
+  MilestoneDef,
   RecipeDef,
   RecipeId,
   SaveData,
   SequenceEvaluation,
 } from './types';
+
+export const MODE_UNLOCK_DAYS: Record<GameMode, number> = {
+  niveles: 1,
+  hora_pico: 5,
+  infinito: 10,
+  relajado: 20,
+};
+
+export function isModeUnlocked(mode: GameMode, highestDay: number): boolean {
+  return highestDay >= MODE_UNLOCK_DAYS[mode];
+}
 
 export const SAVE_STORAGE_KEY = 'kittys_sweet_cafe_save_v1';
 export const SESSION_STORAGE_KEY = 'kittys_sweet_cafe_session_v1';
@@ -141,6 +155,14 @@ export function getEndlessWaveConfig(servedCount: number): {
   };
 }
 
+export function getMaxCustomerSlots(mode: GameMode): number {
+  return mode === 'hora_pico' ? 4 : 3;
+}
+
+export function getStarterSlotIndices(mode: GameMode): number[] {
+  return mode === 'hora_pico' ? [0, 1, 2, 3] : [0, 2];
+}
+
 export function getModePatienceAndSpawn(
   mode: GameMode,
   day: number,
@@ -153,7 +175,7 @@ export function getModePatienceAndSpawn(
     return { patienceDecayPerTick: 0.52, spawnChance: 0.24 };
   }
   if (mode === 'hora_pico') {
-    return { patienceDecayPerTick: 1.15, spawnChance: 0.54 };
+    return { patienceDecayPerTick: 1.05, spawnChance: 0.64 };
   }
   if (mode === 'infinito') {
     const endless = getEndlessWaveConfig(endlessServed);
@@ -169,50 +191,101 @@ export function getModePatienceAndSpawn(
   };
 }
 
+export function getIngredientUnlockDay(ingredientId: IngredientId): number {
+  return INGREDIENTS.find((i) => i.id === ingredientId)?.unlockDay ?? 1;
+}
+
+export function isIngredientUnlocked(
+  ingredientId: IngredientId,
+  highestDay: number,
+): boolean {
+  return highestDay >= getIngredientUnlockDay(ingredientId);
+}
+
+export function getUnlockedIngredients(highestDay: number): IngredientId[] {
+  return INGREDIENTS.filter((i) => highestDay >= i.unlockDay).map((i) => i.id);
+}
+
+export function getRecipeRequiredDay(recipe: RecipeDef): number {
+  const ingredientMaxDay = recipe.ingredients.reduce(
+    (max, ingId) => Math.max(max, getIngredientUnlockDay(ingId)),
+    1,
+  );
+  return Math.max(recipe.requiredDay ?? 1, ingredientMaxDay);
+}
+
+export function areRecipeIngredientsUnlocked(
+  recipe: RecipeDef,
+  highestDay: number,
+): boolean {
+  return recipe.ingredients.every((ingId) =>
+    isIngredientUnlocked(ingId, highestDay),
+  );
+}
+
+export function getRecipeFriendsProgress(
+  recipe: RecipeDef,
+  friendships: SaveData['friendships'],
+): {
+  currentCount: number;
+  targetCount: number;
+  requiredLevel: number;
+  met: boolean;
+} {
+  if (recipe.starter) {
+    return { currentCount: 1, targetCount: 1, requiredLevel: 1, met: true };
+  }
+  const requiredLevel = recipe.requiredFriendshipLevel ?? 1;
+  const targetCount = Math.max(1, recipe.requiredFriendsCount ?? 1);
+  const currentCount = Object.values(friendships).filter(
+    (f) => f.level >= requiredLevel,
+  ).length;
+  return {
+    currentCount,
+    targetCount,
+    requiredLevel,
+    met: currentCount >= targetCount,
+  };
+}
+
+export function canUnlockRecipe(
+  recipe: RecipeDef,
+  friendships: SaveData['friendships'],
+  highestDay: number,
+): boolean {
+  if (recipe.starter) return true;
+  if (highestDay < getRecipeRequiredDay(recipe)) return false;
+  if (!areRecipeIngredientsUnlocked(recipe, highestDay)) return false;
+  return getRecipeFriendsProgress(recipe, friendships).met;
+}
+
 export function computeUnlockedRecipes(
   friendships: SaveData['friendships'],
   currentUnlocked: RecipeId[],
   highestDay = 1,
 ): { unlockedRecipes: RecipeId[]; newlyUnlocked: RecipeDef[] } {
-  const maxFriendLevel = Math.max(
-    ...Object.values(friendships).map((f) => f.level),
-  );
-  const nextSet = new Set<RecipeId>(currentUnlocked);
+  const prevSet = new Set<RecipeId>(currentUnlocked);
+  const nextSet = new Set<RecipeId>();
   const newlyUnlocked: RecipeDef[] = [];
 
   for (const recipe of RECIPES) {
-    if (recipe.starter && !nextSet.has(recipe.id)) {
+    const ingredientsReady = areRecipeIngredientsUnlocked(recipe, highestDay);
+    if (recipe.starter) {
       nextSet.add(recipe.id);
+      continue;
     }
-    if (
-      recipe.id === 'tarta_choco' &&
-      (maxFriendLevel >= 2 || highestDay >= 2) &&
-      !nextSet.has(recipe.id)
-    ) {
+
+    // Never keep or unlock a recipe whose ingredients are still locked
+    if (!ingredientsReady || highestDay < getRecipeRequiredDay(recipe)) {
+      continue;
+    }
+
+    if (prevSet.has(recipe.id)) {
       nextSet.add(recipe.id);
-      newlyUnlocked.push(recipe);
+      continue;
     }
-    if (
-      recipe.id === 'mousse_choco' &&
-      (maxFriendLevel >= 2 || highestDay >= 2) &&
-      !nextSet.has(recipe.id)
-    ) {
-      nextSet.add(recipe.id);
-      newlyUnlocked.push(recipe);
-    }
-    if (
-      recipe.id === 'parfait_magico' &&
-      (maxFriendLevel >= 3 || highestDay >= 3) &&
-      !nextSet.has(recipe.id)
-    ) {
-      nextSet.add(recipe.id);
-      newlyUnlocked.push(recipe);
-    }
-    if (
-      recipe.id === 'helado_fresa' &&
-      (maxFriendLevel >= 3 || highestDay >= 4) &&
-      !nextSet.has(recipe.id)
-    ) {
+
+    if (getRecipeFriendsProgress(recipe, friendships).met) {
       nextSet.add(recipe.id);
       newlyUnlocked.push(recipe);
     }
@@ -221,6 +294,34 @@ export function computeUnlockedRecipes(
   return {
     unlockedRecipes: Array.from(nextSet),
     newlyUnlocked,
+  };
+}
+
+export function unlockRecipesForDay(
+  save: SaveData,
+  targetDay: number,
+): {
+  nextSave: SaveData;
+  newlyUnlockedIngredients: IngredientDef[];
+  newlyUnlockedRecipes: RecipeDef[];
+} {
+  const nextHighest = Math.max(save.highestDay, targetDay);
+  const newlyUnlockedIngredients = INGREDIENTS.filter(
+    (ing) => ing.unlockDay > save.highestDay && ing.unlockDay <= nextHighest,
+  );
+  const { unlockedRecipes, newlyUnlocked } = computeUnlockedRecipes(
+    save.friendships,
+    save.unlockedRecipes,
+    nextHighest,
+  );
+  return {
+    nextSave: {
+      ...save,
+      highestDay: nextHighest,
+      unlockedRecipes,
+    },
+    newlyUnlockedIngredients,
+    newlyUnlockedRecipes: newlyUnlocked,
   };
 }
 
@@ -606,6 +707,35 @@ export function claimDailyQuestReward(
   };
 }
 
+export function getMilestoneProgress(save: SaveData, def: MilestoneDef): number {
+  switch (def.metric) {
+    case 'totalServed':
+      return save.totalServed;
+    case 'totalHearts':
+      return save.totalHearts;
+    case 'highestDay':
+      return save.highestDay;
+    case 'bestRushServed':
+      return save.bestRushServed;
+    case 'bestEndlessServed':
+      return save.bestEndlessServed;
+    case 'ownedDecorCount':
+      return new Set(save.ownedDecor).size;
+    case 'discoveredRecipesCount':
+      return save.discoveredRecipes.length;
+    case 'friendsAtLevel2':
+      return CHARACTER_LIST.filter((c) => (save.friendships[c.id]?.level ?? 1) >= 2).length;
+    case 'friendsAtLevel3':
+      return CHARACTER_LIST.filter((c) => (save.friendships[c.id]?.level ?? 1) >= 3).length;
+    case 'friendsAtLevel5':
+      return CHARACTER_LIST.filter((c) => (save.friendships[c.id]?.level ?? 1) >= 5).length;
+    case 'streakCount':
+      return save.dailyStreak?.count ?? 1;
+    default:
+      return 0;
+  }
+}
+
 export function claimMilestoneReward(
   save: SaveData,
   milestoneId: string,
@@ -617,7 +747,7 @@ export function claimMilestoneReward(
   if (!def) {
     return { nextSave: save, claimedCoins: 0 };
   }
-  const currentValue = save[def.metric];
+  const currentValue = getMilestoneProgress(save, def);
   if (currentValue < def.target) {
     return { nextSave: save, claimedCoins: 0 };
   }
@@ -630,6 +760,31 @@ export function claimMilestoneReward(
     },
     claimedCoins: def.rewardCoins,
   };
+}
+
+export function getMilestonesCompletionSummary(save: SaveData): {
+  completedCount: number;
+  totalCount: number;
+  allCompleted: boolean;
+} {
+  const totalCount = MILESTONES.length;
+  const completedCount = MILESTONES.filter(
+    (m) => save.claimedMilestones.includes(m.id) || getMilestoneProgress(save, m) >= m.target,
+  ).length;
+  return {
+    completedCount,
+    totalCount,
+    allCompleted: totalCount > 0 && completedCount >= totalCount,
+  };
+}
+
+export function areAllMilestonesCompleted(save: SaveData): boolean {
+  return getMilestonesCompletionSummary(save).allCompleted;
+}
+
+export function markGrandFinaleRead(save: SaveData): SaveData {
+  if (save.grandFinaleRead) return save;
+  return { ...save, grandFinaleRead: true };
 }
 
 export function purchaseOrEquipDecor(
@@ -756,9 +911,31 @@ export function loadSaveData(
             }
           : { ...INITIAL_SAVE_DATA.dailyStreak },
       secretNoteRead: Boolean(parsed.secretNoteRead),
-      unlockedRecipes: Array.isArray(parsed.unlockedRecipes) && parsed.unlockedRecipes.length > 0
-        ? parsed.unlockedRecipes
-        : [...INITIAL_SAVE_DATA.unlockedRecipes],
+      grandFinaleRead: Boolean(parsed.grandFinaleRead),
+      unlockedRecipes: (() => {
+        const validRecipeIds = new Set<RecipeId>(RECIPES.map((r) => r.id));
+        const rawUnlocked = Array.isArray(parsed.unlockedRecipes)
+          ? parsed.unlockedRecipes.filter((id): id is RecipeId =>
+              validRecipeIds.has(id as RecipeId),
+            )
+          : [...INITIAL_SAVE_DATA.unlockedRecipes];
+        const loadedHighestDay =
+          typeof parsed.highestDay === 'number' ? Math.max(1, parsed.highestDay) : 1;
+        const loadedFriendships: SaveData['friendships'] = {
+          mimi: parsed.friendships?.mimi ?? { points: 0, level: 1 },
+          pochin: parsed.friendships?.pochin ?? { points: 0, level: 1 },
+          kuromi: parsed.friendships?.kuromi ?? { points: 0, level: 1 },
+          keropi: parsed.friendships?.keropi ?? { points: 0, level: 1 },
+          pingu: parsed.friendships?.pingu ?? { points: 0, level: 1 },
+          pompom: parsed.friendships?.pompom ?? { points: 0, level: 1 },
+          pochacco: parsed.friendships?.pochacco ?? { points: 0, level: 1 },
+        };
+        return computeUnlockedRecipes(
+          loadedFriendships,
+          rawUnlocked,
+          loadedHighestDay,
+        ).unlockedRecipes;
+      })(),
       discoveredRecipes: Array.isArray(parsed.discoveredRecipes)
         ? parsed.discoveredRecipes
         : [],
@@ -774,13 +951,19 @@ export function loadSaveData(
       ownedDecor: (() => {
         const validIds = new Set<DecorId>(DECOR_ITEMS.map((d) => d.id));
         const rawOwned = Array.isArray(parsed.ownedDecor)
-          ? parsed.ownedDecor.filter((id): id is DecorId => validIds.has(id))
+          ? parsed.ownedDecor
+              .map((id) => ((id as string) === 'arcade_dulce' ? 'jazz_cafe' : id))
+              .filter((id): id is DecorId => validIds.has(id as DecorId))
           : [];
         return Array.from(new Set<DecorId>([...DEFAULT_OWNED_DECOR, ...rawOwned]));
       })(),
       equippedDecor: (() => {
         const isCat = (id: DecorId | undefined, cat: (typeof DECOR_ITEMS)[number]['category']) =>
           Boolean(id && DECOR_ITEMS.some((d) => d.id === id && d.category === cat));
+        const rawMusic =
+          (parsed.equippedDecor?.music as string | undefined) === 'arcade_dulce'
+            ? ('jazz_cafe' as DecorId)
+            : parsed.equippedDecor?.music;
         return {
           theme: (isCat(parsed.equippedDecor?.theme, 'theme')
             ? parsed.equippedDecor?.theme
@@ -800,8 +983,8 @@ export function loadSaveData(
           outfit: (isCat(parsed.equippedDecor?.outfit, 'outfit')
             ? parsed.equippedDecor?.outfit
             : 'lazo_rojo') as SaveData['equippedDecor']['outfit'],
-          music: (isCat(parsed.equippedDecor?.music, 'music')
-            ? parsed.equippedDecor?.music
+          music: (isCat(rawMusic, 'music')
+            ? rawMusic
             : 'clasica') as SaveData['equippedDecor']['music'],
         };
       })(),

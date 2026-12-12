@@ -2,8 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { BookOpen, CalendarDays, Check, Flame, HelpCircle, Lock, Mail, Sparkles, X } from 'lucide-react';
 import { CHARACTER_LIST, INGREDIENTS, MILESTONES, RECIPES } from '../game/data';
 import {
+  areRecipeIngredientsUnlocked,
   getDailyStreakRewardCoins,
+  getMilestoneProgress,
   getNextLevelProgress,
+  getRecipeFriendsProgress,
+  getRecipeRequiredDay,
+  getUnlockedIngredients,
   isSecretNoteUnlocked,
 } from '../game/logic';
 import { CollectionTab, SaveData } from '../game/types';
@@ -40,8 +45,20 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
     save.dailyQuests.quests.filter((q) => q.progress >= q.target && !q.claimed).length +
     streakReady;
   const readyMilestonesCount = MILESTONES.filter(
-    (m) => save[m.metric] >= m.target && !save.claimedMilestones.includes(m.id),
+    (m) => getMilestoneProgress(save, m) >= m.target && !save.claimedMilestones.includes(m.id),
   ).length;
+  const claimedMilestonesCount = MILESTONES.filter((m) =>
+    save.claimedMilestones.includes(m.id),
+  ).length;
+  const sortedMilestones = [...MILESTONES].sort((a, b) => {
+    const aClaimed = save.claimedMilestones.includes(a.id);
+    const bClaimed = save.claimedMilestones.includes(b.id);
+    const aReady = !aClaimed && getMilestoneProgress(save, a) >= a.target;
+    const bReady = !bClaimed && getMilestoneProgress(save, b) >= b.target;
+    const rankA = aReady ? 0 : aClaimed ? 2 : 1;
+    const rankB = bReady ? 0 : bClaimed ? 2 : 1;
+    return rankA - rankB;
+  });
   const secretInfo = isSecretNoteUnlocked(save);
 
   const [tab, setTab] = useState<CollectionTab>(initialTab);
@@ -334,8 +351,14 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
           </div>
         ) : tab === 'metas' ? (
           <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
-            {MILESTONES.map((m) => {
-              const current = Math.min(m.target, save[m.metric]);
+            <div className="flex items-center justify-between text-xs font-bold text-[#8B6554]">
+              <span>Metas del Café</span>
+              <span className="tabular-nums">
+                {claimedMilestonesCount}/{MILESTONES.length} completadas
+              </span>
+            </div>
+            {sortedMilestones.map((m) => {
+              const current = Math.min(m.target, getMilestoneProgress(save, m));
               const isDone = current >= m.target;
               const isClaimed = save.claimedMilestones.includes(m.id);
               const pct = Math.round((current / m.target) * 100);
@@ -394,7 +417,7 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                 <span>Diario de Recetas</span>
               </span>
               <span className="tabular-nums">
-                {save.discoveredRecipes.length}/{RECIPES.length} descubiertas
+                {save.discoveredRecipes.length}/{RECIPES.length} descubiertas · {getUnlockedIngredients(save.highestDay).length}/{INGREDIENTS.length} ingred.
               </span>
             </div>
 
@@ -402,6 +425,9 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
               const isDiscovered = save.discoveredRecipes.includes(recipe.id);
               const isUnlocked = save.unlockedRecipes.includes(recipe.id);
               const fan = CHARACTER_LIST.find((c) => c.favoriteRecipe === recipe.id);
+              const ingredientsReady = areRecipeIngredientsUnlocked(recipe, save.highestDay);
+              const reqDay = getRecipeRequiredDay(recipe);
+              const friendsProgress = getRecipeFriendsProgress(recipe, save.friendships);
 
               if (!isDiscovered) {
                 return (
@@ -426,6 +452,14 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                           ? 'Prepara este postre en la cocina para registrar sus ingredientes.'
                           : recipe.unlockRequirementText}
                       </p>
+                      {!isUnlocked && (
+                        <p className="mt-0.5 text-[10px] font-bold text-[#8B6554]/85 tabular-nums">
+                          {!ingredientsReady
+                            ? `Ingrediente bloqueado (Día ${save.highestDay}/${reqDay}) · `
+                            : ''}
+                          Amistad: {friendsProgress.currentCount}/{friendsProgress.targetCount} en Nv.{friendsProgress.requiredLevel}
+                        </p>
+                      )}
                     </div>
                   </div>
                 );

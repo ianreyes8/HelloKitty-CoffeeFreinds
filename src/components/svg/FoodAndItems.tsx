@@ -73,6 +73,35 @@ export const IngredientIcon: React.FC<{
           <circle cx="24" cy="11" r="3" fill="#FF9EB5" stroke="#5C4033" strokeWidth="2" />
         </svg>
       );
+    case 'miel':
+      return (
+        <svg viewBox="0 0 48 48" className={className} fill="none" aria-hidden="true">
+          {/* Honey jar */}
+          <rect x="13" y="17" width="22" height="22" rx="7" fill="#FFD166" stroke="#5C4033" strokeWidth="2.6" />
+          <path d="M15 24 C19 27, 22 22, 26 25 C29 27, 32 23, 33 24 L33 33 C33 36, 15 36, 15 33 Z" fill="#F59F00" />
+          {/* Jar cloth lid & ribbon */}
+          <path d="M12 15 C12 11, 36 11, 36 15 L35 19 L13 19 Z" fill="#FFFDD0" stroke="#5C4033" strokeWidth="2.4" strokeLinejoin="round" />
+          <line x1="15" y1="19" x2="33" y2="19" stroke="#E0284F" strokeWidth="2.4" strokeLinecap="round" />
+          <circle cx="24" cy="29" r="2.2" fill="#FFF8DC" />
+        </svg>
+      );
+    case 'arandanos':
+      return (
+        <svg viewBox="0 0 48 48" className={className} fill="none" aria-hidden="true">
+          {/* Mint leaves */}
+          <path d="M24 15 C19 9, 13 11, 15 17 Z" fill="#7ED957" stroke="#5C4033" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M24 15 C29 9, 35 11, 33 17 Z" fill="#7ED957" stroke="#5C4033" strokeWidth="2" strokeLinejoin="round" />
+          {/* Trio of plump blueberries */}
+          <circle cx="17" cy="29" r="8" fill="#6C7AF0" stroke="#5C4033" strokeWidth="2.5" />
+          <circle cx="31" cy="29" r="8" fill="#6C7AF0" stroke="#5C4033" strokeWidth="2.5" />
+          <circle cx="24" cy="22" r="8.5" fill="#8494FF" stroke="#5C4033" strokeWidth="2.5" />
+          {/* Calyx crown and shine */}
+          <path d="M21 16 L24 18 L27 16" stroke="#5C4033" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="21" cy="21" r="1.7" fill="#FFFFFF" />
+          <circle cx="14.5" cy="27.5" r="1.4" fill="#FFFFFF" />
+          <circle cx="28.5" cy="27.5" r="1.4" fill="#FFFFFF" />
+        </svg>
+      );
   }
 };
 
@@ -158,6 +187,95 @@ export const RecipeIcon: React.FC<{
           <circle cx="28" cy="11" r="3" fill="#E0284F" stroke="#5C4033" strokeWidth="2" />
         </svg>
       );
+    case 'waffle_miel':
+      return (
+        <svg viewBox="0 0 56 56" className={className} fill="none" aria-hidden="true">
+          <ellipse cx="28" cy="44" rx="20" ry="5.5" fill="#FFFDD0" stroke="#5C4033" strokeWidth="2.4" />
+          <rect x="14" y="21" width="28" height="20" rx="5" fill="#F9D58B" stroke="#5C4033" strokeWidth="2.5" />
+          <line x1="21" y1="22" x2="21" y2="40" stroke="#C98A3A" strokeWidth="1.8" />
+          <line x1="28" y1="22" x2="28" y2="40" stroke="#C98A3A" strokeWidth="1.8" />
+          <line x1="35" y1="22" x2="35" y2="40" stroke="#C98A3A" strokeWidth="1.8" />
+          <line x1="15" y1="28" x2="41" y2="28" stroke="#C98A3A" strokeWidth="1.8" />
+          <line x1="15" y1="34" x2="41" y2="34" stroke="#C98A3A" strokeWidth="1.8" />
+          <path d="M16 22 C20 28, 25 23, 28 28 C31 24, 36 27, 40 22" stroke="#F59F00" strokeWidth="3.2" strokeLinecap="round" />
+          <path d="M22 20 C22 14, 34 14, 34 20 Z" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2.2" />
+        </svg>
+      );
+    case 'te_miel_matcha':
+      return (
+        <svg viewBox="0 0 56 56" className={className} fill="none" aria-hidden="true">
+          <path d="M14 24 L40 24 L37 44 C37 46, 17 46, 17 44 Z" fill="#E8F8E5" stroke="#5C4033" strokeWidth="2.6" strokeLinejoin="round" />
+          <path d="M40 27 C46 27, 46 37, 38 37" stroke="#5C4033" strokeWidth="2.6" strokeLinecap="round" />
+          <ellipse cx="27" cy="24" rx="13" ry="4.5" fill="#74C69D" stroke="#5C4033" strokeWidth="2.4" />
+          <path d="M21 24 Q27 21 33 24" stroke="#FFD166" strokeWidth="2.6" strokeLinecap="round" />
+          <path d="M31 12 L27 23" stroke="#C98A3A" strokeWidth="2.4" strokeLinecap="round" />
+          <circle cx="32" cy="11" r="2.8" fill="#FFD166" stroke="#5C4033" strokeWidth="1.8" />
+        </svg>
+      );
+    case 'crepa_miel':
+      return (
+        <svg viewBox="0 0 56 56" className={className} fill="none" aria-hidden="true">
+          <path d="M16 21 L40 21 L28 47 Z" fill="#F9D58B" stroke="#5C4033" strokeWidth="2.6" strokeLinejoin="round" />
+          <path d="M15 21 C15 13, 41 13, 41 21 Z" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2.4" />
+          <circle cx="22" cy="16" r="4" fill="#FF5C8A" stroke="#5C4033" strokeWidth="2" />
+          <circle cx="33" cy="16" r="3.8" fill="#FF5C8A" stroke="#5C4033" strokeWidth="2" />
+          <path d="M20 26 Q28 29 36 25" stroke="#F59F00" strokeWidth="2.8" strokeLinecap="round" />
+        </svg>
+      );
+    case 'mocha_miel':
+      return (
+        <svg viewBox="0 0 56 56" className={className} fill="none" aria-hidden="true">
+          <path d="M17 22 L39 22 L36 45 C36 47, 20 47, 20 45 Z" fill="#8B5A42" stroke="#5C4033" strokeWidth="2.6" strokeLinejoin="round" />
+          <path d="M39 26 C44 26, 44 36, 37 36" stroke="#5C4033" strokeWidth="2.5" strokeLinecap="round" />
+          <path d="M16 22 C16 14, 40 14, 40 22 Z" fill="#FFFDF5" stroke="#5C4033" strokeWidth="2.4" />
+          <path d="M22 17 Q28 14 34 17" stroke="#F59F00" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="28" cy="34" r="3.5" fill="#FFD166" stroke="#5C4033" strokeWidth="1.8" />
+        </svg>
+      );
+    case 'batido_arandanos':
+      return (
+        <svg viewBox="0 0 56 56" className={className} fill="none" aria-hidden="true">
+          <path d="M33 8 L28 24" stroke="#6C7AF0" strokeWidth="3" strokeLinecap="round" />
+          <path d="M18 22 L38 22 L35 45 C35 47, 21 47, 21 45 Z" fill="#B9C3FF" stroke="#5C4033" strokeWidth="2.6" strokeLinejoin="round" />
+          <path d="M16 22 C16 16, 40 16, 40 22 Z" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2.4" />
+          <circle cx="24" cy="17" r="3.2" fill="#6C7AF0" stroke="#5C4033" strokeWidth="1.8" />
+          <circle cx="31" cy="17" r="2.8" fill="#8494FF" stroke="#5C4033" strokeWidth="1.8" />
+          <circle cx="25" cy="34" r="2.5" fill="#6C7AF0" />
+        </svg>
+      );
+    case 'muffin_arandanos':
+      return (
+        <svg viewBox="0 0 56 56" className={className} fill="none" aria-hidden="true">
+          <path d="M16 30 L40 30 L37 45 C37 46, 19 46, 19 45 Z" fill="#CBEAFE" stroke="#5C4033" strokeWidth="2.6" strokeLinejoin="round" />
+          <path d="M13 30 C12 20, 20 15, 28 15 C36 15, 44 20, 43 30 Z" fill="#F9D58B" stroke="#5C4033" strokeWidth="2.6" />
+          <circle cx="22" cy="24" r="2.8" fill="#6C7AF0" stroke="#5C4033" strokeWidth="1.5" />
+          <circle cx="33" cy="23" r="2.8" fill="#6C7AF0" stroke="#5C4033" strokeWidth="1.5" />
+          <circle cx="28" cy="19" r="2.5" fill="#8494FF" stroke="#5C4033" strokeWidth="1.5" />
+          <path d="M22 15 C23 11, 33 11, 34 15" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2" />
+        </svg>
+      );
+    case 'tartaleta_frutos':
+      return (
+        <svg viewBox="0 0 56 56" className={className} fill="none" aria-hidden="true">
+          <ellipse cx="28" cy="44" rx="20" ry="5" fill="#FFFDD0" stroke="#5C4033" strokeWidth="2.3" />
+          <path d="M14 29 L42 29 L38 42 C38 44, 18 44, 18 42 Z" fill="#F9D58B" stroke="#5C4033" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="M13 29 C15 24, 41 24, 43 29 Z" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2.2" />
+          <circle cx="21" cy="23" r="4" fill="#FF5C8A" stroke="#5C4033" strokeWidth="1.9" />
+          <circle cx="35" cy="23" r="4" fill="#6C7AF0" stroke="#5C4033" strokeWidth="1.9" />
+          <circle cx="28" cy="21" r="4.2" fill="#8494FF" stroke="#5C4033" strokeWidth="1.9" />
+        </svg>
+      );
+    case 'copa_real':
+      return (
+        <svg viewBox="0 0 56 56" className={className} fill="none" aria-hidden="true">
+          <path d="M22 44 L34 44 L28 38 Z" fill="#FFE59E" stroke="#5C4033" strokeWidth="2.4" strokeLinejoin="round" />
+          <path d="M16 21 L40 21 L34 39 C34 40, 22 40, 22 39 Z" fill="#B9C3FF" stroke="#5C4033" strokeWidth="2.5" strokeLinejoin="round" />
+          <path d="M18 29 L38 29 L35 35 L21 35 Z" fill="#FFD166" />
+          <path d="M15 21 C15 14, 41 14, 41 21 Z" fill="#FFFFFF" stroke="#5C4033" strokeWidth="2.3" />
+          <circle cx="22" cy="16" r="3.4" fill="#6C7AF0" stroke="#5C4033" strokeWidth="1.8" />
+          <path d="M33 10 L34.5 13.5 L38 14 L35.2 16.4 L36 20 L33 18 L30 20 L30.8 16.4 L28 14 L31.5 13.5 Z" fill="#FFD166" stroke="#5C4033" strokeWidth="1.5" />
+        </svg>
+      );
   }
 };
 
@@ -234,3 +352,50 @@ export const GiftBadgeIcon: React.FC<{
     </svg>
   );
 };
+
+export const PastelGoldEnvelopeIcon: React.FC<{ className?: string }> = ({
+  className = 'w-7 h-7',
+}) => (
+  <svg viewBox="0 0 44 36" className={className} fill="none" aria-hidden="true">
+    {/* Pastel gold envelope body */}
+    <rect
+      x="3"
+      y="6"
+      width="38"
+      height="25"
+      rx="5.5"
+      fill="#FBE494"
+      stroke="#5C4033"
+      strokeWidth="2.5"
+    />
+    {/* Subtle bottom fold lines */}
+    <path
+      d="M5 29 L17 19 M39 29 L27 19"
+      stroke="#C9962B"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+    />
+    {/* Lighter pastel gold top flap */}
+    <path
+      d="M4.5 7.5 L22 21.5 L39.5 7.5"
+      fill="#FFF4C2"
+      stroke="#5C4033"
+      strokeWidth="2.4"
+      strokeLinejoin="round"
+    />
+    {/* Tiny heart wax seal */}
+    <circle
+      cx="22"
+      cy="20"
+      r="4.8"
+      fill="#FF7AA2"
+      stroke="#5C4033"
+      strokeWidth="2"
+    />
+    <path
+      d="M22 22.3 C20.3 20.9, 19.7 19.6, 20.6 18.9 C21.2 18.4, 22 19.2, 22 19.2 C22 19.2, 22.8 18.4, 23.4 18.9 C24.3 19.6, 23.7 20.9, 22 22.3 Z"
+      fill="#FFF9F2"
+    />
+  </svg>
+);
+

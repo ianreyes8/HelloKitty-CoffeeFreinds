@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { Check, Sparkles, X } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Play, Sparkles, Square, X } from 'lucide-react';
+import { soundEngine } from '../audio/soundEngine';
 import { DECOR_ITEMS } from '../game/data';
-import { DecorCategory, DecorId, EquippedDecor } from '../game/types';
+import { DecorCategory, DecorId, EquippedDecor, MusicTrackId } from '../game/types';
 import { GoldenBowIcon } from './svg/FoodAndItems';
 
 interface ShopModalProps {
@@ -31,11 +32,35 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 }) => {
   const [activeCat, setActiveCat] = useState<DecorCategory>('theme');
   const [savedFeedback, setSavedFeedback] = useState<string | null>(null);
+  const [previewingId, setPreviewingId] = useState<MusicTrackId | null>(() =>
+    soundEngine.getPreviewTrack(),
+  );
   const ownedSet = new Set<DecorId>(ownedDecor);
   const items = DECOR_ITEMS.filter((item) => item.category === activeCat);
 
+  useEffect(() => {
+    return () => {
+      soundEngine.stopPreview();
+    };
+  }, []);
+
+  const handleTogglePreview = (trackId: MusicTrackId) => {
+    soundEngine.unlock();
+    if (previewingId === trackId) {
+      soundEngine.stopPreview();
+      setPreviewingId(null);
+    } else {
+      soundEngine.startPreview(trackId);
+      setPreviewingId(trackId);
+    }
+  };
+
   const handleAction = (item: (typeof DECOR_ITEMS)[number], wasOwned: boolean) => {
     onBuyOrEquip(item.id);
+    if (item.category === 'music') {
+      soundEngine.stopPreview();
+      setPreviewingId(null);
+    }
     setSavedFeedback(
       wasOwned
         ? `¡${item.name} equipado y guardado!`
@@ -133,7 +158,11 @@ export const ShopModal: React.FC<ShopModalProps> = ({
               <div
                 key={item.id}
                 data-testid={`shop-item-${item.id}`}
-                className="flex items-center justify-between gap-2.5 rounded-2xl border-[2.5px] border-[var(--theme-ink,#5C4033)] bg-white p-3 shadow-[0_3px_0_var(--theme-ink,#5C4033)]/20"
+                className={`flex gap-2.5 rounded-2xl border-[2.5px] border-[var(--theme-ink,#5C4033)] bg-white p-3 shadow-[0_3px_0_var(--theme-ink,#5C4033)]/20 ${
+                  item.category === 'music'
+                    ? 'flex-col sm:flex-row sm:items-center sm:justify-between'
+                    : 'items-center justify-between'
+                }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div
@@ -165,31 +194,67 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                   </div>
                 </div>
 
-                {isEquipped ? (
-                  <span className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border-2 border-[var(--theme-ink,#5C4033)] bg-[#CCF2DC] px-2.5 text-xs font-extrabold text-[#244237]">
-                    <Check className="h-4 w-4" />
-                    Equipado
-                  </span>
-                ) : isOwned ? (
-                  <button
-                    type="button"
-                    onClick={() => handleAction(item, true)}
-                    className="min-h-[44px] shrink-0 rounded-xl border-2 border-[var(--theme-ink,#5C4033)] bg-[var(--theme-soft,#FFFDD0)] px-3 text-xs font-extrabold text-[var(--theme-ink,#5C4033)] shadow-[0_2px_0_var(--theme-ink,#5C4033)] active:translate-y-0.5 active:shadow-none"
-                  >
-                    Equipar
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => handleAction(item, false)}
-                    disabled={!canAfford}
-                    aria-label={`Comprar ${item.name} por ${item.price} lazos`}
-                    className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border-2 border-[var(--theme-ink,#5C4033)] bg-[var(--theme-header,#FFD1DC)] px-3 text-xs font-extrabold text-[var(--theme-ink,#5C4033)] shadow-[0_2px_0_var(--theme-ink,#5C4033)] active:translate-y-0.5 active:shadow-none disabled:opacity-45 tabular-nums"
-                  >
-                    <GoldenBowIcon className="h-4 w-4" />
-                    <span>{item.price}</span>
-                  </button>
-                )}
+                <div
+                  className={`flex shrink-0 items-center gap-1.5 ${
+                    item.category === 'music' ? 'justify-end' : ''
+                  }`}
+                >
+                  {item.category === 'music' && (
+                    <button
+                      type="button"
+                      onClick={() => handleTogglePreview(item.id as MusicTrackId)}
+                      data-testid={`preview-music-${item.id}`}
+                      aria-label={
+                        previewingId === item.id
+                          ? `Detener vista previa de ${item.name}`
+                          : `Escuchar ${item.name}`
+                      }
+                      className={`flex min-h-[44px] items-center gap-1 rounded-xl border-2 border-[var(--theme-ink,#5C4033)] px-2.5 text-xs font-extrabold shadow-[0_2px_0_var(--theme-ink,#5C4033)] active:translate-y-0.5 active:shadow-none ${
+                        previewingId === item.id
+                          ? 'bg-[var(--theme-accent,#E0284F)] text-white'
+                          : 'bg-white text-[var(--theme-ink,#5C4033)]'
+                      }`}
+                    >
+                      {previewingId === item.id ? (
+                        <>
+                          <Square className="h-3.5 w-3.5 fill-current" />
+                          <span>Parar</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          <span>Oír</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  {isEquipped ? (
+                    <span className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border-2 border-[var(--theme-ink,#5C4033)] bg-[#CCF2DC] px-2.5 text-xs font-extrabold text-[#244237]">
+                      <Check className="h-4 w-4" />
+                      Equipado
+                    </span>
+                  ) : isOwned ? (
+                    <button
+                      type="button"
+                      onClick={() => handleAction(item, true)}
+                      className="min-h-[44px] shrink-0 rounded-xl border-2 border-[var(--theme-ink,#5C4033)] bg-[var(--theme-soft,#FFFDD0)] px-3 text-xs font-extrabold text-[var(--theme-ink,#5C4033)] shadow-[0_2px_0_var(--theme-ink,#5C4033)] active:translate-y-0.5 active:shadow-none"
+                    >
+                      Equipar
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => handleAction(item, false)}
+                      disabled={!canAfford}
+                      aria-label={`Comprar ${item.name} por ${item.price} lazos`}
+                      className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border-2 border-[var(--theme-ink,#5C4033)] bg-[var(--theme-header,#FFD1DC)] px-3 text-xs font-extrabold text-[var(--theme-ink,#5C4033)] shadow-[0_2px_0_var(--theme-ink,#5C4033)] active:translate-y-0.5 active:shadow-none disabled:opacity-45 tabular-nums"
+                    >
+                      <GoldenBowIcon className="h-4 w-4" />
+                      <span>{item.price}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}

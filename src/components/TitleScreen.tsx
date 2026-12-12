@@ -3,6 +3,7 @@ import {
   BookOpen,
   CalendarDays,
   Flame,
+  Lock,
   Mail,
   Play,
   RotateCcw,
@@ -12,6 +13,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { isModeUnlocked, MODE_UNLOCK_DAYS } from '../game/logic';
 import {
   ActiveSessionSnapshot,
   CollectionTab,
@@ -19,6 +21,7 @@ import {
   OutfitId,
   ThemePalette,
 } from '../game/types';
+import { GrandFinaleBanner } from './GrandFinaleBanner';
 import { KittyChefSvg } from './svg/Characters';
 import { GoldenBowIcon, HeartIcon, RecipeIcon } from './svg/FoodAndItems';
 
@@ -46,6 +49,9 @@ interface TitleScreenProps {
   onOpenCollection: (tab: CollectionTab) => void;
   onOpenShop: () => void;
   onOpenSecretNote: () => void;
+  allMilestonesCompleted: boolean;
+  grandFinaleUnread: boolean;
+  onOpenGrandFinale: () => void;
   onResumeSession: () => void;
   onRequestReset: () => void;
   onStart: () => void;
@@ -57,13 +63,13 @@ const MODE_OPTIONS: { id: GameMode; label: string; tag: string; desc: string }[]
     id: 'niveles',
     label: 'Por Niveles',
     tag: 'Días',
-    desc: 'Cumple metas por día, gana bonos y desbloquea recetas.',
+    desc: 'Cumple metas por día y gana bonos de lazos dorados.',
   },
   {
     id: 'hora_pico',
     label: 'Hora Pico',
     tag: '60s',
-    desc: 'Contrarreloj de 60s con combos rápidos y récord.',
+    desc: 'Contrarreloj de 60s con 4 clientes a la vez, combos y récord.',
   },
   {
     id: 'infinito',
@@ -103,6 +109,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   onOpenCollection,
   onOpenShop,
   onOpenSecretNote,
+  allMilestonesCompleted,
+  grandFinaleUnread,
+  onOpenGrandFinale,
   onResumeSession,
   onRequestReset,
   onStart,
@@ -122,7 +131,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   return (
     <main
       data-theme={theme.id}
-      className="relative flex h-full w-full flex-col items-center justify-between gap-1.5 overflow-hidden px-4 py-3.5 sm:px-5 sm:py-5"
+      className={`relative flex h-full w-full flex-col items-center justify-between overflow-hidden px-4 sm:px-5 ${
+        allMilestonesCompleted ? 'gap-1 py-2.5 sm:py-3.5' : 'gap-1.5 py-3.5 sm:py-5'
+      }`}
       style={{
         background: `repeating-linear-gradient(90deg, ${theme.cafeStripeA} 0px, ${theme.cafeStripeA} 28px, ${theme.cafeStripeB} 28px, ${theme.cafeStripeB} 56px)`,
       }}
@@ -207,7 +218,11 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       </div>
 
       {/* Center Hero Showcase Card */}
-      <div className="relative z-10 flex w-full max-w-sm flex-col items-center rounded-[28px] border-[3.5px] border-[var(--theme-ink,#5C4033)] bg-[var(--theme-surface,#FFF9F2)] px-4 py-3.5 text-center shadow-[0_8px_0_var(--theme-ink,#5C4033)] sm:px-6 sm:py-5">
+      <div
+        className={`relative z-10 flex w-full max-w-sm flex-col items-center rounded-[28px] border-[3.5px] border-[var(--theme-ink,#5C4033)] bg-[var(--theme-surface,#FFF9F2)] px-4 text-center shadow-[0_8px_0_var(--theme-ink,#5C4033)] sm:px-6 ${
+          allMilestonesCompleted ? 'py-2.5 sm:py-3.5' : 'py-3.5 sm:py-5'
+        }`}
+      >
         <div className="mb-0.5 flex items-center justify-center gap-2">
           <RecipeIcon id="pastel_fresa" className="h-6 w-6 animate-kawaii-sway" />
           <RecipeIcon id="matcha_latte" className="h-6 w-6 animate-kawaii-sway" />
@@ -223,13 +238,21 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
         </p>
 
         {/* Kitty Protagonist */}
-        <div className="relative my-1.5 flex items-center justify-center">
+        <div
+          className={`relative flex items-center justify-center ${
+            allMilestonesCompleted ? 'my-1' : 'my-1.5'
+          }`}
+        >
           <div
-            className="absolute h-20 w-20 rounded-full bg-[var(--theme-header,#FFD1DC)]/70"
+            className={`absolute rounded-full bg-[var(--theme-header,#FFD1DC)]/70 ${
+              allMilestonesCompleted ? 'h-16 w-16 sm:h-20 sm:w-20' : 'h-20 w-20'
+            }`}
             aria-hidden="true"
           />
           <KittyChefSvg
-            className="relative z-10 h-20 w-20 animate-kawaii-bounce sm:h-24 sm:w-24"
+            className={`relative z-10 animate-kawaii-bounce ${
+              allMilestonesCompleted ? 'h-16 w-16 sm:h-20 sm:w-20' : 'h-20 w-20 sm:h-24 sm:w-24'
+            }`}
             celebrating
             outfit={outfit}
           />
@@ -242,9 +265,12 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           aria-label="Modo de juego"
         >
           {MODE_OPTIONS.map((opt) => {
-            const active = selectedMode === opt.id;
-            const subTag =
-              opt.id === 'niveles'
+            const unlocked = isModeUnlocked(opt.id, highestDay);
+            const unlockDay = MODE_UNLOCK_DAYS[opt.id];
+            const active = unlocked && selectedMode === opt.id;
+            const subTag = !unlocked
+              ? `Día ${unlockDay}`
+              : opt.id === 'niveles'
                 ? `Día ${highestDay}`
                 : opt.id === 'infinito' && bestEndlessServed > 0
                   ? `Récord ${bestEndlessServed}`
@@ -256,17 +282,28 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 type="button"
                 role="radio"
                 aria-checked={active}
-                onClick={() => onSelectMode(opt.id)}
+                disabled={!unlocked}
+                aria-label={
+                  unlocked
+                    ? `${opt.label} ${subTag}`
+                    : `${opt.label} bloqueado hasta el Día ${unlockDay}`
+                }
+                onClick={() => {
+                  if (unlocked) onSelectMode(opt.id);
+                }}
                 className={`flex min-h-[44px] items-center justify-between gap-1 rounded-xl px-2.5 py-1 text-left transition-colors ${
-                  active
-                    ? 'border-2 border-[var(--theme-ink,#5C4033)] bg-[var(--theme-header,#FFD1DC)] text-[var(--theme-ink,#5C4033)] shadow-[0_2px_0_var(--theme-ink,#5C4033)]'
-                    : 'border-2 border-transparent text-[var(--theme-ink-soft,#8B6554)] hover:bg-white/60'
+                  !unlocked
+                    ? 'cursor-not-allowed border-2 border-dashed border-[var(--theme-ink,#5C4033)]/25 bg-white/45 text-[var(--theme-ink-soft,#8B6554)] opacity-75'
+                    : active
+                      ? 'border-2 border-[var(--theme-ink,#5C4033)] bg-[var(--theme-header,#FFD1DC)] text-[var(--theme-ink,#5C4033)] shadow-[0_2px_0_var(--theme-ink,#5C4033)]'
+                      : 'border-2 border-transparent text-[var(--theme-ink-soft,#8B6554)] hover:bg-white/60'
                 }`}
               >
-                <span className="text-[11.5px] font-extrabold leading-tight">
-                  {opt.label}
+                <span className="flex min-w-0 items-center gap-1 text-[11.5px] font-extrabold leading-tight">
+                  {!unlocked && <Lock className="h-3.5 w-3.5 shrink-0" />}
+                  <span className="truncate">{opt.label}</span>
                 </span>
-                <span className="shrink-0 text-[10px] font-bold opacity-80 tabular-nums">
+                <span className="shrink-0 text-[10px] font-bold opacity-85 tabular-nums">
                   {subTag}
                 </span>
               </button>
@@ -400,10 +437,22 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             <span>Reiniciar desde 0</span>
           </button>
         </div>
-        <p className="rounded-lg bg-white/80 px-2.5 py-0.5 text-center text-[10.5px] font-bold text-[var(--theme-ink,#5C4033)]">
-          Guardado automático activo · Temas de estación y diseños
-        </p>
+        {!allMilestonesCompleted && (
+          <p className="rounded-lg bg-white/80 px-2.5 py-0.5 text-center text-[10.5px] font-bold text-[var(--theme-ink,#5C4033)]">
+            Guardado automático activo · Temas de estación y diseños
+          </p>
+        )}
       </div>
+
+      {/* Separate Golden Completion Banner with Pastel-Gold Envelope */}
+      {allMilestonesCompleted && (
+        <div className="relative z-10 flex w-full justify-center">
+          <GrandFinaleBanner
+            unread={grandFinaleUnread}
+            onOpenLetter={onOpenGrandFinale}
+          />
+        </div>
+      )}
     </main>
   );
 };

@@ -16,7 +16,9 @@ export type IngredientId =
   | 'chocolate'
   | 'leche'
   | 'matcha'
-  | 'crema';
+  | 'crema'
+  | 'miel'
+  | 'arandanos';
 
 export type RecipeId =
   | 'pastel_fresa'
@@ -26,7 +28,15 @@ export type RecipeId =
   | 'tarta_choco'
   | 'parfait_magico'
   | 'mousse_choco'
-  | 'helado_fresa';
+  | 'helado_fresa'
+  | 'waffle_miel'
+  | 'te_miel_matcha'
+  | 'crepa_miel'
+  | 'mocha_miel'
+  | 'batido_arandanos'
+  | 'muffin_arandanos'
+  | 'tartaleta_frutos'
+  | 'copa_real';
 
 export type CharacterId =
   | 'mimi'
@@ -50,8 +60,14 @@ export type ThemeId =
   | 'clasico'
   | 'san_valentin'
   | 'primavera'
+  | 'verano'
+  | 'otono'
   | 'halloween'
-  | 'navidad';
+  | 'navidad'
+  | 'galaxia'
+  | 'cafe_matcha'
+  | 'dulce_caramelo'
+  | 'invierno_polar';
 
 export type WallpaperId =
   | 'rosa'
@@ -60,15 +76,27 @@ export type WallpaperId =
   | 'lavanda'
   | 'durazno'
   | 'estrellas'
-  | 'fresa_crema';
+  | 'fresa_crema'
+  | 'vichy_pared'
+  | 'arcoiris'
+  | 'cerezos_oro'
+  | 'cuadros_caramelo'
+  | 'corazones_pared'
+  | 'nubes_algodon';
 
 export type PlantId =
   | 'ninguna'
   | 'tulipan'
   | 'sakura'
   | 'girasol'
+  | 'cactus'
+  | 'monstera'
+  | 'palmera'
   | 'calabaza_plant'
-  | 'pino_navidad';
+  | 'pino_navidad'
+  | 'lavanda_maceta'
+  | 'fresas_maceta'
+  | 'rosa_encantada';
 
 export type TableId =
   | 'madera'
@@ -76,23 +104,45 @@ export type TableId =
   | 'nube'
   | 'marmol'
   | 'chocolate'
-  | 'festivo';
+  | 'azulejo'
+  | 'terciopelo'
+  | 'festivo'
+  | 'fresa_barra'
+  | 'bambu'
+  | 'arcoiris_barra';
 
 export type GarlandId =
   | 'sin_guirnalda'
   | 'banderines'
   | 'corazones'
+  | 'flores'
+  | 'hojas_otono'
   | 'luces'
-  | 'murcielagos';
+  | 'estrellitas'
+  | 'murcielagos'
+  | 'campanitas'
+  | 'dulces_colgantes'
+  | 'farolillos';
 
 export type OutfitId =
   | 'lazo_rojo'
   | 'lazo_dorado'
   | 'diadema_fresa'
+  | 'boina_pastel'
+  | 'gorro_chef'
+  | 'corona_princesa'
   | 'gorro_brujita'
-  | 'gorro_santa';
+  | 'gorro_santa'
+  | 'diadema_conejo'
+  | 'boina_matcha'
+  | 'lentes_estrella';
 
-export type MusicTrackId = 'clasica' | 'alegre';
+export type MusicTrackId =
+  | 'clasica'
+  | 'alegre'
+  | 'nocturna'
+  | 'lofi_lluvia'
+  | 'jazz_cafe';
 
 export type DecorId =
   | ThemeId
@@ -118,7 +168,7 @@ export interface ThemePalette {
   cafeStripeA: string;
   cafeStripeB: string;
   windowSky: string;
-  ambientKind: 'none' | 'hearts' | 'petals' | 'spooky' | 'snow';
+  ambientKind: 'none' | 'hearts' | 'petals' | 'tropical' | 'autumn' | 'spooky' | 'snow' | 'galaxy' | 'tea' | 'candy';
 }
 
 export interface IngredientDef {
@@ -126,6 +176,7 @@ export interface IngredientDef {
   name: string;
   shortName: string;
   bgHex: string;
+  unlockDay: number;
 }
 
 export interface RecipeDef {
@@ -135,6 +186,9 @@ export interface RecipeDef {
   rewardCoins: number;
   unlockRequirementText?: string;
   starter: boolean;
+  requiredFriendshipLevel?: number;
+  requiredFriendsCount?: number;
+  requiredDay?: number;
 }
 
 export interface CharacterDef {
@@ -187,11 +241,24 @@ export interface CustomerOrder {
   servedPhrase?: string;
 }
 
+export type MilestoneMetric =
+  | 'totalServed'
+  | 'totalHearts'
+  | 'highestDay'
+  | 'bestRushServed'
+  | 'bestEndlessServed'
+  | 'ownedDecorCount'
+  | 'discoveredRecipesCount'
+  | 'friendsAtLevel2'
+  | 'friendsAtLevel3'
+  | 'friendsAtLevel5'
+  | 'streakCount';
+
 export interface MilestoneDef {
   id: string;
   title: string;
   target: number;
-  metric: 'totalServed' | 'totalHearts' | 'highestDay' | 'bestRushServed' | 'bestEndlessServed';
+  metric: MilestoneMetric;
   rewardCoins: number;
 }
 
@@ -250,6 +317,7 @@ export interface SaveData {
   dailyQuests: DailyQuestState;
   dailyStreak: DailyStreakState;
   secretNoteRead: boolean;
+  grandFinaleRead?: boolean;
   unlockedRecipes: RecipeId[];
   discoveredRecipes: RecipeId[];
   friendships: Record<CharacterId, FriendshipProgress>;

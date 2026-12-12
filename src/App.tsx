@@ -16,6 +16,8 @@ import {
 import { soundEngine } from './audio/soundEngine';
 import { CafeScene, FloatingReward } from './components/CafeScene';
 import { CollectionModal } from './components/CollectionModal';
+import { GrandFinaleBanner } from './components/GrandFinaleBanner';
+import { GrandFinaleLetterModal } from './components/GrandFinaleLetterModal';
 import { KitchenStation } from './components/KitchenStation';
 import { OrientationLock } from './components/OrientationLock';
 import { ParticleOverlay, ParticleOverlayHandle } from './components/ParticleOverlay';
@@ -25,11 +27,11 @@ import { GoldenBowIcon, HeartIcon } from './components/svg/FoodAndItems';
 import { DECOR_ITEMS, MILESTONES, RECIPES, THEME_PALETTES } from './game/data';
 import {
   applyOrderDelivery,
+  areAllMilestonesCompleted,
   claimDailyQuestReward,
   claimDailyStreakReward,
   claimMilestoneReward,
   clearActiveSession,
-  computeUnlockedRecipes,
   createCustomerOrder,
   deliverVipFirstStep,
   ensureDailyStreak,
@@ -37,16 +39,23 @@ import {
   evaluateIngredientSequence,
   getDayConfig,
   getEndlessWaveConfig,
+  getMaxCustomerSlots,
+  getMilestoneProgress,
   getModePatienceAndSpawn,
+  getStarterSlotIndices,
+  isIngredientUnlocked,
+  isModeUnlocked,
   isSecretNoteUnlocked,
   loadActiveSession,
   loadSaveData,
+  markGrandFinaleRead,
   markSecretNoteRead,
   persistActiveSession,
   persistSaveData,
   purchaseOrEquipDecor,
   recordDiscoveredRecipe,
   resetAllGameData,
+  unlockRecipesForDay,
 } from './game/logic';
 import {
   ActiveSessionSnapshot,
@@ -86,19 +95,29 @@ export default function App() {
   const [savedSession, setSavedSession] = useState<ActiveSessionSnapshot | null>(() =>
     loadActiveSession(typeof window !== 'undefined' ? window.localStorage : null),
   );
-  const [selectedMode, setSelectedMode] = useState<GameMode>(initialParams.mode);
+  const [selectedMode, setSelectedMode] = useState<GameMode>(() =>
+    isModeUnlocked(initialParams.mode, save.highestDay) ? initialParams.mode : 'niveles',
+  );
   const [screen, setScreen] = useState<GameScreenState>(() =>
-    initialParams.autostart ? 'playing' : 'title',
+    initialParams.autostart && isModeUnlocked(initialParams.mode, save.highestDay)
+      ? 'playing'
+      : 'title',
   );
   const [activeModal, setActiveModal] = useState<'none' | 'shop' | 'collection'>('none');
   const [collectionTab, setCollectionTab] = useState<CollectionTab>('diarios');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
   const [secretNoteOpen, setSecretNoteOpen] = useState(false);
+  const [grandFinaleOpen, setGrandFinaleOpen] = useState(false);
+  const [floatingFinaleVisible, setFloatingFinaleVisible] = useState(false);
 
   // Level Mode ("Por Niveles") state
   const [currentDay, setCurrentDay] = useState<number>(() => save.highestDay);
   const [dayOrdersServed, setDayOrdersServed] = useState(0);
   const [lastClearBonus, setLastClearBonus] = useState(0);
+  const [lastDayUnlocks, setLastDayUnlocks] = useState<{
+    ingredients: string[];
+    recipes: string[];
+  }>({ ingredients: [], recipes: [] });
 
   // Rush Mode ("Hora Pico") state
   const [rushTimeLeft, setRushTimeLeft] = useState(RUSH_DURATION_SEC);
@@ -147,9 +166,22 @@ export default function App() {
     save.dailyQuests.quests.filter((q) => q.progress >= q.target && !q.claimed).length +
     streakReadyCount;
   const readyMilestonesCount = MILESTONES.filter(
-    (m) => save[m.metric] >= m.target && !save.claimedMilestones.includes(m.id),
+    (m) => getMilestoneProgress(save, m) >= m.target && !save.claimedMilestones.includes(m.id),
   ).length;
   const totalReadyCount = readyDailyCount + readyMilestonesCount;
+  const allMilestonesCompleted = areAllMilestonesCompleted(save);
+  const prevAllMilestonesRef = useRef<boolean>(allMilestonesCompleted);
+
+  useEffect(() => {
+    if (!prevAllMilestonesRef.current && allMilestonesCompleted) {
+      soundEngine.playLevelUp();
+      particleRef.current?.burst('favorite', 0.5, 0.85);
+      if (screen !== 'title' || activeModal !== 'none') {
+        setFloatingFinaleVisible(true);
+      }
+    }
+    prevAllMilestonesRef.current = allMilestonesCompleted;
+  }, [allMilestonesCompleted, screen, activeModal]);
 
   useEffect(() => {
     document.body.dataset.state = screen;
@@ -226,20 +258,34 @@ export default function App() {
     }, 3200);
   }, []);
 
-  const spawnStarterCustomers = useCallback((recipes: SaveData['unlockedRecipes']) => {
-    const first = createCustomerOrder(0, recipes, []);
-    const second = createCustomerOrder(2, recipes, [first.characterId]);
-    setCustomers([first, second]);
-  }, []);
+  const spawnStarterCustomers = useCallback(
+    (recipes: SaveData['unlockedRecipes'], modeToSpawn: GameMode = selectedMode) => {
+      const starterSlots = getStarterSlotIndices(modeToSpawn);
+      const spawned: CustomerOrder[] = [];
+      for (const slot of starterSlots) {
+        const order = createCustomerOrder(
+          slot,
+          recipes,
+          spawned.map((c) => c.characterId),
+        );
+        spawned.push(order);
+      }
+      setCustomers(spawned);
+    },
+    [selectedMode],
+  );
 
   useEffect(() => {
     if (screen === 'playing' && customers.length === 0) {
-      spawnStarterCustomers(saveRef.current.unlockedRecipes);
+      spawnStarterCustomers(saveRef.current.unlockedRecipes, selectedMode);
     }
-  }, [screen, customers.length, spawnStarterCustomers]);
+  }, [screen, customers.length, selectedMode, spawnStarterCustomers]);
 
   const startSession = useCallback(
     (modeToStart: GameMode, dayOverride?: number) => {
+      if (!isModeUnlocked(modeToStart, saveRef.current.highestDay)) {
+        return;
+      }
       soundEngine.unlock();
       soundEngine.playClick();
       soundEngine.startMusic(saveRef.current.equippedDecor.music);
@@ -285,7 +331,7 @@ export default function App() {
         setEndlessCoins(0);
       }
 
-      spawnStarterCustomers(saveRef.current.unlockedRecipes);
+      spawnStarterCustomers(saveRef.current.unlockedRecipes, modeToStart);
       setScreen('playing');
     },
     [spawnStarterCustomers],
@@ -297,6 +343,7 @@ export default function App() {
 
   const handleResumeSession = useCallback(() => {
     if (!savedSession) return;
+    if (!isModeUnlocked(savedSession.mode, saveRef.current.highestDay)) return;
     soundEngine.unlock();
     soundEngine.playClick();
     soundEngine.startMusic(saveRef.current.equippedDecor.music);
@@ -321,7 +368,7 @@ export default function App() {
     if (savedSession.customers.length > 0) {
       setCustomers(savedSession.customers);
     } else {
-      spawnStarterCustomers(saveRef.current.unlockedRecipes);
+      spawnStarterCustomers(saveRef.current.unlockedRecipes, savedSession.mode);
     }
     setScreen('playing');
   }, [savedSession, spawnStarterCustomers]);
@@ -360,6 +407,8 @@ export default function App() {
     setRewards([]);
     setActiveModal('none');
     setConfirmResetOpen(false);
+    setGrandFinaleOpen(false);
+    setFloatingFinaleVisible(false);
     particleRef.current?.clear();
     setScreen('title');
     showUnlockNotice('Partida reiniciada desde 0');
@@ -387,6 +436,12 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (grandFinaleOpen) {
+        if (e.key === 'Escape') {
+          setGrandFinaleOpen(false);
+        }
+        return;
+      }
       if (confirmResetOpen) {
         if (e.key === 'Escape') {
           setConfirmResetOpen(false);
@@ -416,7 +471,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, activeModal, confirmResetOpen, handleStartFromTitle]);
+  }, [screen, activeModal, confirmResetOpen, grandFinaleOpen, handleStartFromTitle]);
 
   // Rush Mode 1s Countdown Timer
   useEffect(() => {
@@ -477,9 +532,12 @@ export default function App() {
           }
         }
 
-        if (updated.length < 3 && Math.random() < spawnChance) {
+        const maxSlots = getMaxCustomerSlots(selectedMode);
+        if (updated.length < maxSlots && Math.random() < spawnChance) {
           const occupied = new Set(updated.map((c) => c.slotIndex));
-          const freeSlots = [0, 1, 2].filter((s) => !occupied.has(s));
+          const freeSlots = Array.from({ length: maxSlots }, (_, i) => i).filter(
+            (s) => !occupied.has(s),
+          );
           if (freeSlots.length > 0) {
             const chosenSlot = freeSlots[Math.floor(Math.random() * freeSlots.length)];
             const allowVip =
@@ -532,7 +590,8 @@ export default function App() {
         setSave(stepRes.nextSave);
         soundEngine.playDeliverSuccess(false);
 
-        const slotXRatio = target.slotIndex === 0 ? 0.2 : target.slotIndex === 1 ? 0.5 : 0.8;
+        const maxSlots = getMaxCustomerSlots(selectedMode);
+        const slotXRatio = (target.slotIndex + 0.5) / maxSlots;
         particleRef.current?.burst('craft', slotXRatio, 0.42);
         const rwId = `rw_vip_${Date.now()}_${Math.random()}`;
         setRewards((r) => [
@@ -622,7 +681,8 @@ export default function App() {
         setRewards((r) => r.filter((item) => item.id !== rewardId));
       }, 1250);
 
-      const slotXRatio = target.slotIndex === 0 ? 0.2 : target.slotIndex === 1 ? 0.5 : 0.8;
+      const maxSlots = getMaxCustomerSlots(selectedMode);
+      const slotXRatio = (target.slotIndex + 0.5) / maxSlots;
       particleRef.current?.burst(
         result.isFavorite || target.isVip ? 'favorite' : 'deliver',
         slotXRatio,
@@ -650,19 +710,35 @@ export default function App() {
           const nextHighest = Math.max(saveRef.current.highestDay, currentDay + 1);
           const bonus = dayConfig.clearBonusCoins;
           setLastClearBonus(bonus);
+
+          const previewUnlock = unlockRecipesForDay(result.nextSave, nextHighest);
+          const unlockedIngNames = previewUnlock.newlyUnlockedIngredients.map((i) => i.name);
+          const unlockedRecipeNames = previewUnlock.newlyUnlockedRecipes.map((r) => r.name);
+          setLastDayUnlocks({
+            ingredients: unlockedIngNames,
+            recipes: unlockedRecipeNames,
+          });
+
           setSave((prev) => {
-            const { unlockedRecipes } = computeUnlockedRecipes(
-              prev.friendships,
-              prev.unlockedRecipes,
-              nextHighest,
-            );
+            const synced = unlockRecipesForDay(prev, Math.max(prev.highestDay, currentDay + 1));
             return {
-              ...prev,
-              coins: prev.coins + bonus,
-              highestDay: nextHighest,
-              unlockedRecipes,
+              ...synced.nextSave,
+              coins: synced.nextSave.coins + bonus,
             };
           });
+
+          if (currentDay < 5 && nextHighest >= 5) {
+            showUnlockNotice('¡Día 5! Desbloqueaste Hora Pico y el ingrediente Miel');
+          } else if (currentDay < 10 && nextHighest >= 10) {
+            showUnlockNotice('¡Día 10! Desbloqueaste Infinito y Arándanos');
+          } else if (currentDay < 20 && nextHighest >= 20) {
+            showUnlockNotice('¡Nuevo modo desbloqueado: Relajado!');
+          } else if (unlockedIngNames.length > 0) {
+            showUnlockNotice(`¡Nuevo ingrediente desbloqueado: ${unlockedIngNames[0]}!`);
+          } else if (unlockedRecipeNames.length > 0) {
+            showUnlockNotice(`¡Nueva receta desbloqueada: ${unlockedRecipeNames[0]}!`);
+          }
+
           window.setTimeout(() => {
             soundEngine.playLevelUp();
             setScreen('level_clear');
@@ -687,6 +763,9 @@ export default function App() {
 
   const handleAddIngredient = useCallback(
     (ingId: IngredientId) => {
+      if (!isIngredientUnlocked(ingId, saveRef.current.highestDay)) {
+        return;
+      }
       soundEngine.unlock();
 
       const baseTray = craftedRecipe ? [] : tray;
@@ -843,6 +922,20 @@ export default function App() {
     [showUnlockNotice],
   );
 
+  const handleOpenGrandFinale = useCallback(() => {
+    soundEngine.playClick();
+    soundEngine.playCraftSparkle();
+    particleRef.current?.burst('favorite', 0.5, 0.45);
+    setFloatingFinaleVisible(false);
+    setGrandFinaleOpen(true);
+    if (!saveRef.current.grandFinaleRead) {
+      const next = markGrandFinaleRead(saveRef.current);
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+      persistSaveData(storage, next);
+      setSave(next);
+    }
+  }, []);
+
   const handleOpenSecretNote = useCallback(() => {
     soundEngine.playClick();
     setSecretNoteOpen(true);
@@ -910,6 +1003,9 @@ export default function App() {
               setActiveModal('shop');
             }}
             onOpenSecretNote={handleOpenSecretNote}
+            allMilestonesCompleted={allMilestonesCompleted}
+            grandFinaleUnread={allMilestonesCompleted && !save.grandFinaleRead}
+            onOpenGrandFinale={handleOpenGrandFinale}
             onResumeSession={handleResumeSession}
             onRequestReset={() => {
               soundEngine.playClick();
@@ -1074,6 +1170,7 @@ export default function App() {
             <CafeScene
               decor={save.equippedDecor}
               customers={customers}
+              maxSlots={getMaxCustomerSlots(selectedMode)}
               craftedRecipe={craftedRecipe}
               kittyCelebrating={kittyCelebrating}
               rewards={rewards}
@@ -1085,6 +1182,7 @@ export default function App() {
               craftedRecipe={craftedRecipe}
               trayError={trayError}
               unlockedRecipes={save.unlockedRecipes}
+              highestDay={save.highestDay}
               onAddIngredient={handleAddIngredient}
               onClearTray={handleClearTray}
               onDeliverCrafted={handleDeliverCraftedBtn}
@@ -1116,6 +1214,25 @@ export default function App() {
                     <span>Bono del día: +{lastClearBonus}</span>
                     <GoldenBowIcon className="h-4 w-4" />
                   </div>
+                  {(currentDay + 1 === 5 || currentDay + 1 === 10 || currentDay + 1 === 20) && (
+                    <div className="mt-2.5 rounded-2xl border-2 border-[#E0284F] bg-[#FFF0F5] px-3 py-1.5 text-xs font-extrabold text-[#E0284F]">
+                      {currentDay + 1 === 5
+                        ? '¡Desbloqueaste Hora Pico!'
+                        : currentDay + 1 === 10
+                          ? '¡Desbloqueaste Infinito!'
+                          : '¡Desbloqueaste Relajado!'}
+                    </div>
+                  )}
+                  {lastDayUnlocks.ingredients.length > 0 && (
+                    <div className="mt-2 rounded-2xl border-2 border-[#C9962B] bg-[#FFF8DC] px-3 py-1.5 text-xs font-extrabold text-[#7A4B00]">
+                      ¡Nuevo ingrediente: {lastDayUnlocks.ingredients.join(', ')}!
+                    </div>
+                  )}
+                  {lastDayUnlocks.recipes.length > 0 && (
+                    <div className="mt-2 rounded-2xl border-2 border-[#74C69D] bg-[#EAF9F0] px-3 py-1.5 text-xs font-extrabold text-[#2B463C]">
+                      ¡Nuevas recetas: {lastDayUnlocks.recipes.join(', ')}!
+                    </div>
+                  )}
                   <div className="mt-5 flex flex-col gap-2.5">
                     <button
                       type="button"
@@ -1350,6 +1467,32 @@ export default function App() {
             onClose={() => {
               soundEngine.playClick();
               setActiveModal('none');
+            }}
+          />
+        )}
+
+        {/* Floating Golden Completion Banner when earned mid-play or inside a modal */}
+        {allMilestonesCompleted &&
+          floatingFinaleVisible &&
+          !grandFinaleOpen &&
+          (screen !== 'title' || activeModal !== 'none') && (
+            <div className="pointer-events-none absolute inset-x-3 bottom-3 z-[45] flex justify-center">
+              <div className="pointer-events-auto flex w-full justify-center">
+                <GrandFinaleBanner
+                  unread={!save.grandFinaleRead}
+                  floating
+                  onOpenLetter={handleOpenGrandFinale}
+                  onDismissFloating={() => setFloatingFinaleVisible(false)}
+                />
+              </div>
+            </div>
+          )}
+
+        {grandFinaleOpen && (
+          <GrandFinaleLetterModal
+            onClose={() => {
+              soundEngine.playClick();
+              setGrandFinaleOpen(false);
             }}
           />
         )}

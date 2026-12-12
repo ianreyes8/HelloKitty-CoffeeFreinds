@@ -1,6 +1,7 @@
 import React from 'react';
 import { Lock, RotateCcw, Sparkles } from 'lucide-react';
 import { INGREDIENTS, RECIPES } from '../game/data';
+import { isIngredientUnlocked } from '../game/logic';
 import { IngredientId, RecipeDef, RecipeId } from '../game/types';
 import { IngredientIcon, RecipeIcon } from './svg/FoodAndItems';
 
@@ -9,6 +10,7 @@ interface KitchenStationProps {
   craftedRecipe: RecipeDef | null;
   trayError: boolean;
   unlockedRecipes: RecipeId[];
+  highestDay: number;
   onAddIngredient: (id: IngredientId) => void;
   onClearTray: () => void;
   onDeliverCrafted: () => void;
@@ -20,6 +22,7 @@ export const KitchenStation: React.FC<KitchenStationProps> = ({
   craftedRecipe,
   trayError,
   unlockedRecipes,
+  highestDay,
   onAddIngredient,
   onClearTray,
   onDeliverCrafted,
@@ -107,22 +110,46 @@ export const KitchenStation: React.FC<KitchenStationProps> = ({
         </button>
       </div>
 
-      {/* 6 Basic Ingredients Grid */}
-      <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-        {INGREDIENTS.map((ing) => (
-          <button
-            key={ing.id}
-            type="button"
-            onClick={() => onAddIngredient(ing.id)}
-            className="flex min-h-[56px] flex-col items-center justify-center rounded-2xl border-[2.5px] border-[var(--theme-ink,#5C4033)] px-2 py-1.5 shadow-[0_3px_0_var(--theme-ink,#5C4033)] transition-transform hover:-translate-y-0.5 active:translate-y-0.5 active:shadow-none focus-visible:outline-2 focus-visible:outline-[var(--theme-accent,#E0284F)]"
-            style={{ backgroundColor: ing.bgHex }}
-          >
-            <IngredientIcon id={ing.id} className="h-8 w-8" />
-            <span className="mt-0.5 text-[11px] font-extrabold leading-none text-[#5C4033]">
-              {ing.name}
-            </span>
-          </button>
-        ))}
+      {/* 8 Ingredients Grid (6 starters + 2 progressive unlockables) */}
+      <div className="grid grid-cols-4 gap-1.5 sm:grid-cols-8">
+        {INGREDIENTS.map((ing) => {
+          const unlocked = isIngredientUnlocked(ing.id, highestDay);
+          if (!unlocked) {
+            return (
+              <button
+                key={ing.id}
+                type="button"
+                disabled
+                aria-label={`${ing.name} bloqueado hasta el Día ${ing.unlockDay}`}
+                className="relative flex min-h-[54px] cursor-not-allowed flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[var(--theme-ink,#5C4033)]/35 bg-[#F5EDE6]/85 px-1 py-1.5 opacity-80"
+              >
+                <Lock className="absolute top-1 right-1 h-3 w-3 text-[var(--theme-ink-soft,#8B6554)]" />
+                <div className="opacity-40">
+                  <IngredientIcon id={ing.id} className="h-7 w-7" />
+                </div>
+                <span className="mt-0.5 max-w-full truncate text-[9.5px] font-extrabold leading-none text-[var(--theme-ink-soft,#8B6554)]">
+                  Día {ing.unlockDay}
+                </span>
+              </button>
+            );
+          }
+
+          return (
+            <button
+              key={ing.id}
+              type="button"
+              onClick={() => onAddIngredient(ing.id)}
+              aria-label={ing.name}
+              className="flex min-h-[54px] flex-col items-center justify-center rounded-2xl border-[2.5px] border-[var(--theme-ink,#5C4033)] px-1 py-1.5 shadow-[0_3px_0_var(--theme-ink,#5C4033)] transition-transform hover:-translate-y-0.5 active:translate-y-0.5 active:shadow-none focus-visible:outline-2 focus-visible:outline-[var(--theme-accent,#E0284F)]"
+              style={{ backgroundColor: ing.bgHex }}
+            >
+              <IngredientIcon id={ing.id} className="h-7 w-7 sm:h-8 sm:w-8" />
+              <span className="mt-0.5 max-w-full truncate text-[10px] font-extrabold leading-none text-[#5C4033]">
+                {ing.name}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Visible Recipe Book */}
