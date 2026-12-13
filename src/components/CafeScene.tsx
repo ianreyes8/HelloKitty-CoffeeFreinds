@@ -613,7 +613,9 @@ export const CafeScene: React.FC<CafeSceneProps> = ({
                           ? '🍃'
                           : palette.ambientKind === 'candy'
                             ? '🍭'
-                            : '🌸'}
+                            : palette.ambientKind === 'golden_hearts'
+                              ? '💛'
+                              : '🌸'}
           </span>
         </div>
       )}
@@ -658,6 +660,12 @@ export const CafeScene: React.FC<CafeSceneProps> = ({
                 )}
                 {palette.ambientKind === 'galaxy' && pane === 3 && (
                   <span className="absolute right-0.5 bottom-0.5 text-[7px]">⭐</span>
+                )}
+                {palette.ambientKind === 'golden_hearts' && pane === 0 && (
+                  <span className="absolute top-0.5 left-0.5 text-[8px]">💛</span>
+                )}
+                {palette.ambientKind === 'golden_hearts' && pane === 3 && (
+                  <span className="absolute right-0.5 bottom-0.5 text-[7px]">✨</span>
                 )}
               </div>
             ))}

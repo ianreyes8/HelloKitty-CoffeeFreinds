@@ -9,6 +9,7 @@ import {
   claimAllFriendshipTierRewards,
   claimDailyQuestReward,
   claimDailyStreakReward,
+  claimFriendshipMasterReward,
   claimFriendshipTierReward,
   claimMilestoneReward,
   clearActiveSession,
@@ -20,6 +21,8 @@ import {
   ensureTodayQuests,
   evaluateIngredientSequence,
   fillMissingCustomerSlots,
+  FRIENDSHIP_MASTER_DECOR_ID,
+  FRIENDSHIP_MASTER_REWARD_COINS,
   generateDailyQuests,
   getDailyConnectionHistory,
   getDailySpecialRecipeId,
@@ -37,6 +40,7 @@ import {
   getStarterSlotIndices,
   getTimeUntilDayDeadline,
   getTodayDateKey,
+  getUnlockedFriendshipTiersSummary,
   getUnlockedIngredients,
   isIngredientUnlocked,
   isModeUnlocked,
@@ -192,26 +196,26 @@ test('purchaseOrEquipDecor handles buying, equipping, insufficient coins, and st
   };
 
   let save = freshSave(); // starts with 15 coins
-  const fail = purchaseOrEquipDecor(save, 'cielo'); // costs 165
+  const fail = purchaseOrEquipDecor(save, 'cielo'); // costs 140
   assert.equal(fail.action, 'insufficient_coins');
   assert.equal(fail.nextSave.coins, 15);
 
   save = { ...save, coins: 300 };
   const buy = purchaseOrEquipDecor(save, 'cielo');
   assert.equal(buy.action, 'purchased_and_equipped');
-  assert.equal(buy.nextSave.coins, 135); // 300 - 165
+  assert.equal(buy.nextSave.coins, 160); // 300 - 140
   assert.equal(buy.nextSave.equippedDecor.wallpaper, 'cielo');
   assert.ok(buy.nextSave.ownedDecor.includes('cielo'));
 
   persistSaveData(mockStorage, buy.nextSave);
   const reloaded = loadSaveData(mockStorage);
-  assert.equal(reloaded.coins, 135);
+  assert.equal(reloaded.coins, 160);
   assert.equal(reloaded.equippedDecor.wallpaper, 'cielo');
   assert.ok(reloaded.ownedDecor.includes('cielo'));
 
   const reequip = purchaseOrEquipDecor(reloaded, 'rosa');
   assert.equal(reequip.action, 'equipped');
-  assert.equal(reequip.nextSave.coins, 135);
+  assert.equal(reequip.nextSave.coins, 160);
   assert.equal(reequip.nextSave.equippedDecor.wallpaper, 'rosa');
 });
 
@@ -447,14 +451,14 @@ test('seasonal themes, Kitty outfits, and garlands buy once, never charge twice,
 
   const buyTheme = purchaseOrEquipDecor(save, 'halloween');
   assert.equal(buyTheme.action, 'purchased_and_equipped');
-  assert.equal(buyTheme.nextSave.coins, 725); // 1000 - 275
+  assert.equal(buyTheme.nextSave.coins, 765); // 1000 - 235
   assert.equal(buyTheme.nextSave.equippedDecor.theme, 'halloween');
   assert.ok(buyTheme.nextSave.ownedDecor.includes('halloween'));
 
   // Calling purchaseOrEquipDecor again for already-owned item must equip without deducting coins or duplicating
   const rebuyTheme = purchaseOrEquipDecor(buyTheme.nextSave, 'halloween');
   assert.equal(rebuyTheme.action, 'equipped');
-  assert.equal(rebuyTheme.nextSave.coins, 725);
+  assert.equal(rebuyTheme.nextSave.coins, 765);
   assert.equal(
     rebuyTheme.nextSave.ownedDecor.filter((id) => id === 'halloween').length,
     1,
@@ -480,18 +484,22 @@ test('seasonal themes, Kitty outfits, and garlands buy once, never charge twice,
   assert.equal(reloaded.ownedDecor.length, new Set(reloaded.ownedDecor).size);
 });
 
-test('expanded shop catalog has 74 unique designs priced around 160-320 lazos', () => {
-  assert.equal(DECOR_ITEMS.length, 74);
+test('expanded shop catalog has 75 unique designs balanced around 135-270 lazos plus exclusive Corazón Dorado', () => {
+  assert.equal(DECOR_ITEMS.length, 75);
   const ids = DECOR_ITEMS.map((item) => item.id);
-  assert.equal(new Set(ids).size, 74);
+  assert.equal(new Set(ids).size, 75);
+
+  const exclusiveItems = DECOR_ITEMS.filter((item) => item.exclusiveUnlock);
+  assert.equal(exclusiveItems.length, 1);
+  assert.equal(exclusiveItems[0].id, 'corazon_dorado');
 
   const paidItems = DECOR_ITEMS.filter((item) => item.price > 0);
   assert.equal(paidItems.length, 67);
 
   const totalCost = paidItems.reduce((sum, item) => sum + item.price, 0);
-  assert.ok(totalCost >= 13500 && totalCost <= 16500, `Unexpected totalCost: ${totalCost}`);
+  assert.ok(totalCost >= 12800 && totalCost <= 14200, `Unexpected totalCost: ${totalCost}`);
   for (const item of paidItems) {
-    assert.ok(item.price >= 160 && item.price <= 320, `Price out of range for ${item.id}: ${item.price}`);
+    assert.ok(item.price >= 135 && item.price <= 270, `Price out of range for ${item.id}: ${item.price}`);
   }
 
   // Verify legacy arcade_dulce migrates seamlessly to jazz_cafe
@@ -1082,4 +1090,59 @@ test('tiered friendship rewards claim once per tier, unlock passive coin perks, 
   const reloaded = loadSaveData({ getItem: (k) => store.get(k) ?? null });
   assert.equal(getReadyFriendshipRewardsCount(reloaded), 0);
   assert.equal(reloaded.claimedFriendshipRewards?.length, 6);
+});
+
+test('28/28 friendship master reward unlocks Corazón Dorado theme, awards 200 lazos, and guards shop purchase', () => {
+  const base = freshSave();
+  // Locked before 28/28
+  assert.equal(getUnlockedFriendshipTiersSummary(base).masterUnlocked, false);
+  assert.equal(claimFriendshipMasterReward(base).claimedCoins, 0);
+
+  // Exclusive item cannot be bought directly from shop while locked
+  const blockedBuy = purchaseOrEquipDecor(base, FRIENDSHIP_MASTER_DECOR_ID);
+  assert.equal(blockedBuy.action, 'insufficient_coins');
+  assert.equal(blockedBuy.nextSave.ownedDecor.includes(FRIENDSHIP_MASTER_DECOR_ID), false);
+
+  // Max out all 7 friends (28/28)
+  const allMax: SaveData = {
+    ...base,
+    friendships: {
+      mimi: { points: 35, level: 5 },
+      pochin: { points: 35, level: 5 },
+      kuromi: { points: 35, level: 5 },
+      keropi: { points: 35, level: 5 },
+      pingu: { points: 35, level: 5 },
+      pompom: { points: 35, level: 5 },
+      pochacco: { points: 35, level: 5 },
+    },
+  };
+  const summary = getUnlockedFriendshipTiersSummary(allMax);
+  assert.equal(summary.unlockedCount, 28);
+  assert.equal(summary.masterUnlocked, true);
+  assert.equal(summary.masterClaimed, false);
+  // 28 tier rewards + 1 master reward = 29 ready badges
+  assert.equal(getReadyFriendshipRewardsCount(allMax), 29);
+
+  const masterClaim = claimFriendshipMasterReward(allMax);
+  assert.equal(masterClaim.claimedCoins, FRIENDSHIP_MASTER_REWARD_COINS);
+  assert.equal(masterClaim.unlockedDecorId, FRIENDSHIP_MASTER_DECOR_ID);
+  assert.equal(masterClaim.nextSave.coins, allMax.coins + FRIENDSHIP_MASTER_REWARD_COINS);
+  assert.ok(masterClaim.nextSave.ownedDecor.includes(FRIENDSHIP_MASTER_DECOR_ID));
+  assert.equal(masterClaim.nextSave.friendshipMasterRewardClaimed, true);
+
+  // Duplicate claim does nothing
+  assert.equal(claimFriendshipMasterReward(masterClaim.nextSave).claimedCoins, 0);
+
+  // Can now equip Corazón Dorado in shop
+  const equipRes = purchaseOrEquipDecor(masterClaim.nextSave, FRIENDSHIP_MASTER_DECOR_ID);
+  assert.equal(equipRes.action, 'equipped');
+  assert.equal(equipRes.nextSave.equippedDecor.theme, FRIENDSHIP_MASTER_DECOR_ID);
+
+  // Persists across save/load
+  const store = new Map<string, string>();
+  persistSaveData({ setItem: (k, v) => void store.set(k, v) }, equipRes.nextSave);
+  const reloaded = loadSaveData({ getItem: (k) => store.get(k) ?? null });
+  assert.equal(reloaded.friendshipMasterRewardClaimed, true);
+  assert.ok(reloaded.ownedDecor.includes(FRIENDSHIP_MASTER_DECOR_ID));
+  assert.equal(reloaded.equippedDecor.theme, FRIENDSHIP_MASTER_DECOR_ID);
 });

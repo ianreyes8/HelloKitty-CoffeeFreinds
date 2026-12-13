@@ -3,8 +3,10 @@ import {
   Award,
   BookOpen,
   CalendarDays,
+  Camera,
   Check,
   Clock,
+  Download,
   Flame,
   Gift,
   HelpCircle,
@@ -12,11 +14,14 @@ import {
   Mail,
   Sparkles,
   Star,
+  Trophy,
   X,
 } from 'lucide-react';
+import friendsCafeMemory from '../assets/images/friends_cafe_memory.jpg';
 import { CHARACTER_LIST, INGREDIENTS, MILESTONES, RECIPES } from '../game/data';
 import {
   areRecipeIngredientsUnlocked,
+  FRIENDSHIP_MASTER_REWARD_COINS,
   getDailyConnectionHistory,
   getDailyStreakRewardCoins,
   getFriendshipTierStatuses,
@@ -48,6 +53,7 @@ interface CollectionModalProps {
   onClaimMilestone: (milestoneId: string) => void;
   onClaimFriendshipReward: (characterId: CharacterId, level: FriendshipTierLevel) => void;
   onClaimAllFriendshipRewards: () => void;
+  onClaimFriendshipMasterReward: () => void;
   onOpenSecretNote: () => void;
   onClose: () => void;
 }
@@ -60,6 +66,7 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
   onClaimMilestone,
   onClaimFriendshipReward,
   onClaimAllFriendshipRewards,
+  onClaimFriendshipMasterReward,
   onOpenSecretNote,
   onClose,
 }) => {
@@ -89,6 +96,7 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
 
   const [tab, setTab] = useState<CollectionTab>(initialTab);
   const [metasFilter, setMetasFilter] = useState<'todas' | 'especiales' | 'listas'>('todas');
+  const [memoryPhotoOpen, setMemoryPhotoOpen] = useState(false);
   const [now, setNow] = useState<Date>(() => new Date());
 
   useEffect(() => {
@@ -364,13 +372,13 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
               <div className="min-w-0">
                 <p className="flex items-center gap-1 text-xs font-extrabold text-[#5C4033]">
                   <Gift className="h-3.5 w-3.5 shrink-0 text-[#E0284F]" />
-                  <span>Recompensas de Amistad</span>
+                  <span>Recompensas por Nivel de Amistad</span>
                 </p>
                 <p className="text-[10.5px] font-bold text-[#8B6554] tabular-nums">
-                  {friendshipSummary.unlockedCount}/{friendshipSummary.totalCount} hitos desbloqueados · Nv.3 (+3 Lazos fav) · Nv.5 (+2 Lazos)
+                  {friendshipSummary.unlockedCount}/{friendshipSummary.totalCount} hitos · {friendshipSummary.claimedCount}/{friendshipSummary.totalCount} cobrados · Nv.3 (+3 fav) · Nv.5 (+2/pedido)
                 </p>
               </div>
-              {friendshipSummary.readyCount >= 2 && (
+              {friendshipSummary.readyCount >= 1 && (
                 <button
                   type="button"
                   data-testid="claim-all-friends-btn"
@@ -381,6 +389,105 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
                   <span>Cobrar +{friendshipSummary.readyCoinsTotal}</span>
                 </button>
               )}
+            </div>
+
+            {/* 28/28 Master Friendship Reward: Golden Heart Theme + Group Café Photo */}
+            <div
+              data-testid="friendship-master-reward-card"
+              className={`rounded-2xl border-[2.5px] p-3 transition-colors ${
+                friendshipSummary.masterClaimed
+                  ? 'border-[#C9962B] bg-[#FFFDF2] shadow-[0_3px_0_#C9962B]/30'
+                  : friendshipSummary.masterUnlocked
+                    ? 'border-[#C9962B] bg-[#FFF8D6] shadow-[0_3px_0_#C9962B]'
+                    : 'border-dashed border-[#C9962B]/65 bg-[#FFFBF0]'
+              }`}
+            >
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={!friendshipSummary.masterClaimed}
+                  onClick={() => {
+                    if (friendshipSummary.masterClaimed) setMemoryPhotoOpen(true);
+                  }}
+                  aria-label={
+                    friendshipSummary.masterClaimed
+                      ? 'Ampliar foto recuerdo de todos juntos en el café'
+                      : 'Foto recuerdo bloqueada hasta completar 28/28 hitos'
+                  }
+                  className="relative h-16 w-20 shrink-0 overflow-hidden rounded-xl border-2 border-[#5C4033] bg-[#FFE4EC] shadow-sm disabled:cursor-default"
+                >
+                  <img
+                    src={friendsCafeMemory}
+                    alt="Todos los amigos compartiendo juntos en Kitty's Sweet Café"
+                    className={`h-full w-full object-cover transition-all ${
+                      friendshipSummary.masterClaimed
+                        ? ''
+                        : friendshipSummary.masterUnlocked
+                          ? 'scale-105 blur-[2px] brightness-95'
+                          : 'scale-105 blur-[5px] brightness-75 saturate-50'
+                    }`}
+                  />
+                  {!friendshipSummary.masterClaimed && (
+                    <span className="absolute inset-0 flex items-center justify-center bg-[#5C4033]/25">
+                      {friendshipSummary.masterUnlocked ? (
+                        <Sparkles className="h-5 w-5 text-[#FFE066]" />
+                      ) : (
+                        <Lock className="h-5 w-5 text-white drop-shadow" />
+                      )}
+                    </span>
+                  )}
+                </button>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="inline-flex items-center gap-0.5 rounded-md border border-[#C9962B]/60 bg-[#FFF4C2] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#7A4B00]">
+                      <Trophy className="h-2.5 w-2.5 text-[#C9962B]" />
+                      Premio 28/28
+                    </span>
+                    <h3 className="text-xs font-extrabold text-[#5C4033] sm:text-sm">
+                      Corazón Dorado y Foto del Café
+                    </h3>
+                  </div>
+                  <p className="mt-0.5 text-[10.5px] font-bold leading-snug text-[#8B6554]">
+                    {friendshipSummary.masterClaimed
+                      ? '¡Desbloqueado! Ya tienes el tema Corazón Dorado en la Tienda y esta foto recuerdo.'
+                      : `Al completar los 28/28 hitos de tus 7 amigos ganas +${FRIENDSHIP_MASTER_REWARD_COINS} Lazos, el tema exclusivo Corazón Dorado y la foto de todos juntos.`}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-extrabold text-[#7A4B00] tabular-nums">
+                  Progreso: {friendshipSummary.unlockedCount}/28 hitos
+                </span>
+
+                {friendshipSummary.masterClaimed ? (
+                  <button
+                    type="button"
+                    data-testid="open-friendship-photo-btn"
+                    onClick={() => setMemoryPhotoOpen(true)}
+                    className="flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border-2 border-[#5C4033] bg-[#FFE896] px-3 text-[11px] font-extrabold text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    <span>Ver Foto Recuerdo</span>
+                  </button>
+                ) : friendshipSummary.masterUnlocked ? (
+                  <button
+                    type="button"
+                    data-testid="claim-friendship-master-btn"
+                    onClick={onClaimFriendshipMasterReward}
+                    className="flex min-h-[38px] shrink-0 items-center gap-1 rounded-xl border-2 border-[#5C4033] bg-[#FFD166] px-3 text-[11px] font-extrabold text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none tabular-nums"
+                  >
+                    <GoldenBowIcon className="h-3.5 w-3.5" />
+                    <span>Reclamar +{FRIENDSHIP_MASTER_REWARD_COINS} + Tema + Foto</span>
+                  </button>
+                ) : (
+                  <span className="flex min-h-[32px] shrink-0 items-center gap-1 rounded-xl border border-[#C9962B]/50 bg-white/80 px-2.5 text-[10.5px] font-extrabold text-[#8B6554]">
+                    <Lock className="h-3 w-3" />
+                    <span>Tema + Foto + {FRIENDSHIP_MASTER_REWARD_COINS}</span>
+                  </span>
+                )}
+              </div>
             </div>
 
             {/* Secret Romantic Surprise Note Banner */}
@@ -794,6 +901,62 @@ export const CollectionModal: React.FC<CollectionModalProps> = ({
           </div>
         )}
       </div>
+
+      {memoryPhotoOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#3D2518]/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="friendship-memory-photo-title"
+          data-testid="friendship-memory-photo-modal"
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-[26px] border-[3px] border-[#C9962B] bg-[#FFFDF5] p-3.5 shadow-[0_12px_30px_rgba(0,0,0,0.35)] animate-kawaii-pop">
+            <div className="mb-2.5 flex items-center justify-between gap-2">
+              <div>
+                <h3
+                  id="friendship-memory-photo-title"
+                  className="font-display text-base font-bold text-[#5C4033] sm:text-lg"
+                >
+                  Recuerdo de Amistad 28/28
+                </h3>
+                <p className="text-[11px] font-bold text-[#8B6554]">
+                  Todos juntos compartiendo en Kitty&apos;s Sweet Café
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMemoryPhotoOpen(false)}
+                aria-label="Cerrar foto recuerdo"
+                className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border-2 border-[#5C4033] bg-white text-[#5C4033]"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border-[2.5px] border-[#5C4033] bg-[#FFF5F8]">
+              <img
+                src={friendsCafeMemory}
+                alt="Kitty, My Melody, Cinnamoroll, Kuromi, Keroppi, Tuxedosam, Pompompurin y Pochacco juntos en la cafetería"
+                className="h-auto w-full object-cover"
+              />
+            </div>
+
+            <div className="mt-3 flex items-center justify-between gap-2">
+              <span className="rounded-xl border border-[#C9962B]/60 bg-[#FFF4C2] px-2.5 py-1.5 text-[11px] font-extrabold text-[#7A4B00]">
+                Tema Corazón Dorado activo en Tienda
+              </span>
+              <a
+                href={friendsCafeMemory}
+                download="kittys-sweet-cafe-amigos.jpg"
+                className="flex min-h-[40px] items-center gap-1.5 rounded-xl border-2 border-[#5C4033] bg-[#FFD166] px-3 text-xs font-extrabold text-[#5C4033] shadow-[0_2px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Guardar</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -996,13 +996,12 @@ export function getFriendshipTierStatuses(
   });
 }
 
+export const FRIENDSHIP_MASTER_REWARD_COINS = 200;
+export const FRIENDSHIP_MASTER_DECOR_ID: DecorId = 'corazon_dorado';
+
 export function getReadyFriendshipRewardsCount(save: SaveData): number {
-  let count = 0;
-  for (const char of CHARACTER_LIST) {
-    const items = getFriendshipTierStatuses(save, char.id);
-    count += items.filter((item) => item.unlocked && !item.claimed).length;
-  }
-  return count;
+  const summary = getUnlockedFriendshipTiersSummary(save);
+  return summary.readyCount + (summary.masterUnlocked && !summary.masterClaimed ? 1 : 0);
 }
 
 export function getUnlockedFriendshipTiersSummary(save: SaveData): {
@@ -1011,6 +1010,8 @@ export function getUnlockedFriendshipTiersSummary(save: SaveData): {
   readyCount: number;
   readyCoinsTotal: number;
   totalCount: number;
+  masterUnlocked: boolean;
+  masterClaimed: boolean;
 } {
   let unlockedCount = 0;
   let claimedCount = 0;
@@ -1035,6 +1036,37 @@ export function getUnlockedFriendshipTiersSummary(save: SaveData): {
     readyCount,
     readyCoinsTotal,
     totalCount,
+    masterUnlocked: totalCount > 0 && unlockedCount >= totalCount,
+    masterClaimed: Boolean(save.friendshipMasterRewardClaimed),
+  };
+}
+
+export function claimFriendshipMasterReward(save: SaveData): {
+  nextSave: SaveData;
+  claimedCoins: number;
+  unlockedDecorId: DecorId | null;
+} {
+  if (save.friendshipMasterRewardClaimed) {
+    return { nextSave: save, claimedCoins: 0, unlockedDecorId: null };
+  }
+  const summary = getUnlockedFriendshipTiersSummary(save);
+  if (!summary.masterUnlocked) {
+    return { nextSave: save, claimedCoins: 0, unlockedDecorId: null };
+  }
+  const ownedSet = new Set<DecorId>([
+    ...DEFAULT_OWNED_DECOR,
+    ...save.ownedDecor,
+    FRIENDSHIP_MASTER_DECOR_ID,
+  ]);
+  return {
+    nextSave: {
+      ...save,
+      coins: save.coins + FRIENDSHIP_MASTER_REWARD_COINS,
+      ownedDecor: Array.from(ownedSet),
+      friendshipMasterRewardClaimed: true,
+    },
+    claimedCoins: FRIENDSHIP_MASTER_REWARD_COINS,
+    unlockedDecorId: FRIENDSHIP_MASTER_DECOR_ID,
   };
 }
 
@@ -1219,6 +1251,10 @@ export function purchaseOrEquipDecor(
       },
       action: 'equipped',
     };
+  }
+
+  if (item.exclusiveUnlock) {
+    return { nextSave: save, action: 'insufficient_coins' };
   }
 
   if (save.coins < item.price) {
@@ -1414,7 +1450,11 @@ export function loadSaveData(
               .map((id) => ((id as string) === 'arcade_dulce' ? 'jazz_cafe' : id))
               .filter((id): id is DecorId => validIds.has(id as DecorId))
           : [];
-        return Array.from(new Set<DecorId>([...DEFAULT_OWNED_DECOR, ...rawOwned]));
+        const baseOwned = Array.from(new Set<DecorId>([...DEFAULT_OWNED_DECOR, ...rawOwned]));
+        if (parsed.friendshipMasterRewardClaimed && !baseOwned.includes(FRIENDSHIP_MASTER_DECOR_ID)) {
+          baseOwned.push(FRIENDSHIP_MASTER_DECOR_ID);
+        }
+        return baseOwned;
       })(),
       equippedDecor: (() => {
         const isCat = (id: DecorId | undefined, cat: (typeof DECOR_ITEMS)[number]['category']) =>
@@ -1491,6 +1531,7 @@ export function loadSaveData(
       claimedFriendshipRewards: Array.isArray(parsed.claimedFriendshipRewards)
         ? parsed.claimedFriendshipRewards.filter((id): id is string => typeof id === 'string')
         : [],
+      friendshipMasterRewardClaimed: Boolean(parsed.friendshipMasterRewardClaimed),
     };
     return ensureDailyStreak(ensureTodayQuests(baseSave, dateKey), dateKey);
   } catch {

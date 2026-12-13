@@ -67,7 +67,8 @@ export type ThemeId =
   | 'galaxia'
   | 'cafe_matcha'
   | 'dulce_caramelo'
-  | 'invierno_polar';
+  | 'invierno_polar'
+  | 'corazon_dorado';
 
 export type WallpaperId =
   | 'rosa'
@@ -168,7 +169,7 @@ export interface ThemePalette {
   cafeStripeA: string;
   cafeStripeB: string;
   windowSky: string;
-  ambientKind: 'none' | 'hearts' | 'petals' | 'tropical' | 'autumn' | 'spooky' | 'snow' | 'galaxy' | 'tea' | 'candy';
+  ambientKind: 'none' | 'hearts' | 'petals' | 'tropical' | 'autumn' | 'spooky' | 'snow' | 'galaxy' | 'tea' | 'candy' | 'golden_hearts';
 }
 
 export interface IngredientDef {
@@ -222,6 +223,7 @@ export interface DecorItemDef {
   swatchHex: string;
   accentHex?: string;
   seasonTag?: string;
+  exclusiveUnlock?: 'friendship_28';
 }
 
 export interface EquippedDecor {
@@ -371,6 +373,7 @@ export interface SaveData {
   bestRushCombo?: number;
   dailyQuestsClaimed?: number;
   claimedFriendshipRewards?: string[];
+  friendshipMasterRewardClaimed?: boolean;
 }
 
 export type SequenceEvaluation =

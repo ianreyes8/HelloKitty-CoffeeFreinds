@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Play, Sparkles, Square, X } from 'lucide-react';
+import { Check, Lock, Play, Sparkles, Square, X } from 'lucide-react';
 import { soundEngine } from '../audio/soundEngine';
 import { DECOR_ITEMS } from '../game/data';
 import { DecorCategory, DecorId, EquippedDecor, MusicTrackId } from '../game/types';
@@ -152,7 +152,8 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           {items.map((item) => {
             const isOwned = ownedSet.has(item.id);
             const isEquipped = equippedDecor[item.category] === item.id;
-            const canAfford = coins >= item.price;
+            const isExclusiveLocked = Boolean(item.exclusiveUnlock && !isOwned);
+            const canAfford = !isExclusiveLocked && coins >= item.price;
 
             return (
               <div
@@ -183,7 +184,13 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                         {item.name}
                       </h3>
                       {item.seasonTag && (
-                        <span className="rounded-md border border-[var(--theme-ink,#5C4033)]/25 bg-[var(--theme-soft,#FFFDD0)] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[var(--theme-ink,#5C4033)]">
+                        <span
+                          className={`rounded-md border px-1.5 py-0.5 text-[9.5px] font-extrabold ${
+                            item.exclusiveUnlock
+                              ? 'border-[#C9962B] bg-[#FFF4C2] text-[#7A4B00]'
+                              : 'border-[var(--theme-ink,#5C4033)]/25 bg-[var(--theme-soft,#FFFDD0)] text-[var(--theme-ink,#5C4033)]'
+                          }`}
+                        >
                           {item.seasonTag}
                         </span>
                       )}
@@ -242,6 +249,15 @@ export const ShopModal: React.FC<ShopModalProps> = ({
                     >
                       Equipar
                     </button>
+                  ) : isExclusiveLocked ? (
+                    <span
+                      data-testid={`shop-exclusive-locked-${item.id}`}
+                      aria-label={`${item.name}: exclusivo al completar 28/28 hitos de amistad`}
+                      className="flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border-2 border-dashed border-[#C9962B] bg-[#FFF8DC] px-2.5 text-[11px] font-extrabold text-[#7A4B00]"
+                    >
+                      <Lock className="h-3.5 w-3.5 shrink-0" />
+                      <span>28/28 Amigos</span>
+                    </span>
                   ) : (
                     <button
                       type="button"

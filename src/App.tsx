@@ -36,6 +36,7 @@ import {
   claimAllFriendshipTierRewards,
   claimDailyQuestReward,
   claimDailyStreakReward,
+  claimFriendshipMasterReward,
   claimFriendshipTierReward,
   claimMilestoneReward,
   clearActiveSession,
@@ -1158,6 +1159,20 @@ export default function App() {
     }
   }, [showUnlockNotice]);
 
+  const handleClaimFriendshipMasterReward = useCallback(() => {
+    const res = claimFriendshipMasterReward(saveRef.current);
+    if (res.claimedCoins > 0) {
+      soundEngine.playLevelUp();
+      soundEngine.playCraftSparkle();
+      triggerHaptic('levelUp', saveRef.current.hapticsEnabled ?? true);
+      particleRef.current?.burst('favorite', 0.5, 0.42);
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+      persistSaveData(storage, res.nextSave);
+      setSave(res.nextSave);
+      showUnlockNotice(`¡28/28 Amistad! +${res.claimedCoins} Lazos, Corazón Dorado y Foto`);
+    }
+  }, [showUnlockNotice]);
+
   const handleOpenGrandFinale = useCallback(() => {
     soundEngine.playClick();
     soundEngine.playCraftSparkle();
@@ -1738,6 +1753,7 @@ export default function App() {
             onClaimMilestone={handleClaimMilestone}
             onClaimFriendshipReward={handleClaimFriendshipReward}
             onClaimAllFriendshipRewards={handleClaimAllFriendshipRewards}
+            onClaimFriendshipMasterReward={handleClaimFriendshipMasterReward}
             onOpenSecretNote={handleOpenSecretNote}
             onClose={() => {
               soundEngine.playClick();
