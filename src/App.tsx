@@ -8,6 +8,7 @@ import {
   Pause,
   Play,
   ShoppingBag,
+  Sliders,
   Sparkles,
   Users,
   Volume2,
@@ -16,20 +17,26 @@ import {
 import { soundEngine } from './audio/soundEngine';
 import { CafeScene, FloatingReward } from './components/CafeScene';
 import { CollectionModal } from './components/CollectionModal';
+import { ExtrasModal } from './components/ExtrasModal';
 import { GrandFinaleBanner } from './components/GrandFinaleBanner';
 import { GrandFinaleLetterModal } from './components/GrandFinaleLetterModal';
 import { KitchenStation } from './components/KitchenStation';
 import { OrientationLock } from './components/OrientationLock';
 import { ParticleOverlay, ParticleOverlayHandle } from './components/ParticleOverlay';
+import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
 import { TitleScreen } from './components/TitleScreen';
 import { GoldenBowIcon, HeartIcon } from './components/svg/FoodAndItems';
+import { triggerHaptic } from './utils/haptics';
 import { DECOR_ITEMS, MILESTONES, RECIPES, THEME_PALETTES } from './game/data';
 import {
   applyOrderDelivery,
   areAllMilestonesCompleted,
+  canOpenDailyFortune,
+  claimAllFriendshipTierRewards,
   claimDailyQuestReward,
   claimDailyStreakReward,
+  claimFriendshipTierReward,
   claimMilestoneReward,
   clearActiveSession,
   createCustomerOrder,
@@ -37,12 +44,17 @@ import {
   ensureDailyStreak,
   ensureTodayQuests,
   evaluateIngredientSequence,
+  fillMissingCustomerSlots,
+  getDailySpecialRecipeId,
   getDayConfig,
   getEndlessWaveConfig,
   getMaxCustomerSlots,
   getMilestoneProgress,
   getModePatienceAndSpawn,
+  getReadyFriendshipRewardsCount,
+  getRequestedRecipeIds,
   getStarterSlotIndices,
+  getTodayDateKey,
   isIngredientUnlocked,
   isModeUnlocked,
   isSecretNoteUnlocked,
@@ -50,18 +62,22 @@ import {
   loadSaveData,
   markGrandFinaleRead,
   markSecretNoteRead,
+  openDailyFortuneCookie,
   persistActiveSession,
   persistSaveData,
   purchaseOrEquipDecor,
   recordDiscoveredRecipe,
+  refreshDailyProgress,
   resetAllGameData,
   unlockRecipesForDay,
 } from './game/logic';
 import {
   ActiveSessionSnapshot,
+  CharacterId,
   CollectionTab,
   CustomerOrder,
   DecorId,
+  FriendshipTierLevel,
   GameMode,
   GameScreenState,
   IngredientId,
@@ -106,11 +122,14 @@ export default function App() {
   const [activeModal, setActiveModal] = useState<'none' | 'shop' | 'collection'>('none');
   const [collectionTab, setCollectionTab] = useState<CollectionTab>('diarios');
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [extrasOpen, setExtrasOpen] = useState(false);
   const [secretNoteOpen, setSecretNoteOpen] = useState(false);
   const [grandFinaleOpen, setGrandFinaleOpen] = useState(false);
   const [floatingFinaleVisible, setFloatingFinaleVisible] = useState(false);
 
   // Level Mode ("Por Niveles") state
+  const [selectedLevelDay, setSelectedLevelDay] = useState<number>(() => save.highestDay);
   const [currentDay, setCurrentDay] = useState<number>(() => save.highestDay);
   const [dayOrdersServed, setDayOrdersServed] = useState(0);
   const [lastClearBonus, setLastClearBonus] = useState(0);
@@ -165,10 +184,14 @@ export default function App() {
   const readyDailyCount =
     save.dailyQuests.quests.filter((q) => q.progress >= q.target && !q.claimed).length +
     streakReadyCount;
+  const readyFriendsCount = getReadyFriendshipRewardsCount(save);
   const readyMilestonesCount = MILESTONES.filter(
     (m) => getMilestoneProgress(save, m) >= m.target && !save.claimedMilestones.includes(m.id),
   ).length;
-  const totalReadyCount = readyDailyCount + readyMilestonesCount;
+  const totalReadyCount = readyDailyCount + readyFriendsCount + readyMilestonesCount;
+  const todayDateKey = getTodayDateKey();
+  const dailySpecialRecipeId = getDailySpecialRecipeId(todayDateKey, save.unlockedRecipes);
+  const extrasUnread = canOpenDailyFortune(save, todayDateKey);
   const allMilestonesCompleted = areAllMilestonesCompleted(save);
   const prevAllMilestonesRef = useRef<boolean>(allMilestonesCompleted);
 
@@ -197,6 +220,37 @@ export default function App() {
       save,
     );
   }, [save]);
+
+  // Register daily login and roll over cleanly after 11:59 p. m. (23:59 -> 00:00)
+  useEffect(() => {
+    const syncDailyStatus = () => {
+      const todayKey = getTodayDateKey();
+      const cur = saveRef.current;
+      const alreadyConnectedToday = (cur.dailyStreak.connectedDates ?? []).includes(todayKey);
+      if (
+        cur.dailyStreak.lastDateKey !== todayKey ||
+        cur.dailyQuests.dateKey !== todayKey ||
+        !alreadyConnectedToday
+      ) {
+        setSave((prev) => refreshDailyProgress(prev, todayKey));
+      }
+    };
+
+    syncDailyStatus();
+    const timer = window.setInterval(syncDailyStatus, 15000);
+    const onVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        syncDailyStatus();
+      }
+    };
+    window.addEventListener('focus', syncDailyStatus);
+    document.addEventListener('visibilitychange', onVisibilityOrFocus);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', syncDailyStatus);
+      document.removeEventListener('visibilitychange', onVisibilityOrFocus);
+    };
+  }, []);
 
   // Automatic save of active session progress mid-turn
   useEffect(() => {
@@ -245,8 +299,112 @@ export default function App() {
 
   useEffect(() => {
     soundEngine.setMuted(save.muted);
+    soundEngine.setVolumes(save.musicVolume ?? 0.85, save.sfxVolume ?? 0.9);
     soundEngine.setTrack(save.equippedDecor.music);
-  }, [save.muted, save.equippedDecor.music]);
+  }, [save.muted, save.musicVolume, save.sfxVolume, save.equippedDecor.music]);
+
+  // Auto-pause gameplay & suspend audio when Android app is minimized or screen locks
+  useEffect(() => {
+    const handleBackground = () => {
+      soundEngine.suspendForBackground();
+      setScreen((curr) => (curr === 'playing' ? 'paused' : curr));
+    };
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') {
+        handleBackground();
+      } else {
+        soundEngine.resumeFromBackground();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('pagehide', handleBackground);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('pagehide', handleBackground);
+    };
+  }, []);
+
+  // Android back button / Escape closes active modals or pauses gameplay gracefully
+  const backStateRef = useRef({
+    confirmResetOpen: false,
+    settingsOpen: false,
+    extrasOpen: false,
+    grandFinaleOpen: false,
+    secretNoteOpen: false,
+    activeModal: 'none' as 'none' | 'shop' | 'collection',
+    screen: 'title' as GameScreenState,
+  });
+  backStateRef.current = {
+    confirmResetOpen,
+    settingsOpen,
+    extrasOpen,
+    grandFinaleOpen,
+    secretNoteOpen,
+    activeModal,
+    screen,
+  };
+
+  useEffect(() => {
+    const handleBackAction = (e?: Event) => {
+      const st = backStateRef.current;
+      if (st.confirmResetOpen) {
+        e?.preventDefault?.();
+        setConfirmResetOpen(false);
+        return;
+      }
+      if (st.settingsOpen) {
+        e?.preventDefault?.();
+        setSettingsOpen(false);
+        return;
+      }
+      if (st.extrasOpen) {
+        e?.preventDefault?.();
+        setExtrasOpen(false);
+        return;
+      }
+      if (st.grandFinaleOpen) {
+        e?.preventDefault?.();
+        setGrandFinaleOpen(false);
+        return;
+      }
+      if (st.secretNoteOpen) {
+        e?.preventDefault?.();
+        setSecretNoteOpen(false);
+        return;
+      }
+      if (st.activeModal !== 'none') {
+        e?.preventDefault?.();
+        setActiveModal('none');
+        return;
+      }
+      if (st.screen === 'playing') {
+        e?.preventDefault?.();
+        setScreen('paused');
+        return;
+      }
+      if (st.screen === 'paused') {
+        e?.preventDefault?.();
+        setScreen('playing');
+      }
+    };
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        handleBackAction(ev);
+      }
+    };
+
+    const onCapacitorBack = (ev: Event) => {
+      handleBackAction(ev);
+    };
+
+    document.addEventListener('backbutton', onCapacitorBack);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('backbutton', onCapacitorBack);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   const showUnlockNotice = useCallback((text: string) => {
     setUnlockBanner(text);
@@ -338,8 +496,11 @@ export default function App() {
   );
 
   const handleStartFromTitle = useCallback(() => {
-    startSession(selectedMode);
-  }, [selectedMode, startSession]);
+    startSession(
+      selectedMode,
+      selectedMode === 'niveles' ? selectedLevelDay : undefined,
+    );
+  }, [selectedMode, selectedLevelDay, startSession]);
 
   const handleResumeSession = useCallback(() => {
     if (!savedSession) return;
@@ -366,7 +527,16 @@ export default function App() {
     setEndlessCoins(savedSession.endlessCoins);
 
     if (savedSession.customers.length > 0) {
-      setCustomers(savedSession.customers);
+      const restored =
+        savedSession.mode === 'hora_pico'
+          ? fillMissingCustomerSlots(
+              savedSession.customers,
+              'hora_pico',
+              saveRef.current.unlockedRecipes,
+              saveRef.current.totalServed >= 2,
+            )
+          : savedSession.customers;
+      setCustomers(restored);
     } else {
       spawnStarterCustomers(saveRef.current.unlockedRecipes, savedSession.mode);
     }
@@ -389,6 +559,7 @@ export default function App() {
     setSave(fresh);
     setSavedSession(null);
     setSelectedMode('niveles');
+    setSelectedLevelDay(1);
     setCurrentDay(1);
     setDayOrdersServed(0);
     setLastClearBonus(0);
@@ -407,6 +578,7 @@ export default function App() {
     setRewards([]);
     setActiveModal('none');
     setConfirmResetOpen(false);
+    setExtrasOpen(false);
     setGrandFinaleOpen(false);
     setFloatingFinaleVisible(false);
     particleRef.current?.clear();
@@ -416,6 +588,7 @@ export default function App() {
 
   const handleNextDay = useCallback(() => {
     const nextDay = currentDay + 1;
+    setSelectedLevelDay(Math.max(saveRef.current.highestDay, nextDay));
     startSession('niveles', nextDay);
   }, [currentDay, startSession]);
 
@@ -436,42 +609,37 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (grandFinaleOpen) {
-        if (e.key === 'Escape') {
-          setGrandFinaleOpen(false);
-        }
-        return;
-      }
-      if (confirmResetOpen) {
-        if (e.key === 'Escape') {
-          setConfirmResetOpen(false);
-        }
+      if (grandFinaleOpen || confirmResetOpen || extrasOpen || settingsOpen || secretNoteOpen) {
         return;
       }
       if (screen === 'title') {
         if (activeModal !== 'none') {
-          if (e.key === 'Escape') {
-            setActiveModal('none');
-          }
           return;
         }
         if (e.key === 'Enter' || e.key === ' ') {
           e.preventDefault();
           handleStartFromTitle();
         }
-      } else if (screen === 'playing' && (e.key === 'Escape' || e.key.toLowerCase() === 'p')) {
-        if (activeModal !== 'none') {
-          setActiveModal('none');
-        } else {
+      } else if (screen === 'playing' && e.key.toLowerCase() === 'p') {
+        if (activeModal === 'none') {
           setScreen('paused');
         }
-      } else if (screen === 'paused' && (e.key === 'Escape' || e.key.toLowerCase() === 'p')) {
+      } else if (screen === 'paused' && e.key.toLowerCase() === 'p') {
         setScreen('playing');
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [screen, activeModal, confirmResetOpen, grandFinaleOpen, handleStartFromTitle]);
+  }, [
+    screen,
+    activeModal,
+    confirmResetOpen,
+    extrasOpen,
+    settingsOpen,
+    secretNoteOpen,
+    grandFinaleOpen,
+    handleStartFromTitle,
+  ]);
 
   // Rush Mode 1s Countdown Timer
   useEffect(() => {
@@ -533,6 +701,22 @@ export default function App() {
         }
 
         const maxSlots = getMaxCustomerSlots(selectedMode);
+        const allowVip =
+          saveRef.current.totalServed >= 2 ||
+          selectedMode === 'infinito' ||
+          currentDay >= 2;
+        if (selectedMode === 'hora_pico') {
+          if (updated.length < maxSlots) {
+            return fillMissingCustomerSlots(
+              updated,
+              'hora_pico',
+              saveRef.current.unlockedRecipes,
+              allowVip,
+              Math.random,
+            );
+          }
+          return updated;
+        }
         if (updated.length < maxSlots && Math.random() < spawnChance) {
           const occupied = new Set(updated.map((c) => c.slotIndex));
           const freeSlots = Array.from({ length: maxSlots }, (_, i) => i).filter(
@@ -540,10 +724,6 @@ export default function App() {
           );
           if (freeSlots.length > 0) {
             const chosenSlot = freeSlots[Math.floor(Math.random() * freeSlots.length)];
-            const allowVip =
-              saveRef.current.totalServed >= 2 ||
-              selectedMode === 'infinito' ||
-              currentDay >= 2;
             const newOrder = createCustomerOrder(
               chosenSlot,
               saveRef.current.unlockedRecipes,
@@ -612,7 +792,12 @@ export default function App() {
         return;
       }
 
-      const result = applyOrderDelivery(saveRef.current, target);
+      const result = applyOrderDelivery(
+        saveRef.current,
+        target,
+        Math.random,
+        dailySpecialRecipeId,
+      );
 
       let extraCoins = 0;
       if (selectedMode === 'hora_pico') {
@@ -626,6 +811,7 @@ export default function App() {
             ...result.nextSave,
             coins: result.nextSave.coins + extraCoins,
             bestRushServed: Math.max(prev.bestRushServed, nextServed),
+            bestRushCombo: Math.max(prev.bestRushCombo ?? 0, nextCombo),
           }));
           return nextServed;
         });
@@ -651,8 +837,10 @@ export default function App() {
 
       if (result.leveledUp) {
         soundEngine.playLevelUp();
+        triggerHaptic('levelUp', saveRef.current.hapticsEnabled ?? true);
       } else {
         soundEngine.playDeliverSuccess(result.isFavorite);
+        triggerHaptic('deliver', saveRef.current.hapticsEnabled ?? true);
       }
 
       if (result.newlyUnlockedRecipes.length > 0) {
@@ -660,11 +848,15 @@ export default function App() {
           `¡Nueva receta desbloqueada: ${result.newlyUnlockedRecipes[0].name}!`,
         );
       } else if (result.unlockedGift) {
-        showUnlockNotice(`¡Regalo especial obtenido: ${result.unlockedGift}!`);
+        showUnlockNotice(`¡Regalo y premio en Amigos: ${result.unlockedGift}!`);
+      } else if (result.leveledUp && result.newLevel >= 3) {
+        showUnlockNotice(`¡Amistad Nv.${result.newLevel}! Premio listo en Amigos`);
       } else if (result.newlyCompletedDailyQuests.length > 0) {
         showUnlockNotice(
           `¡Logro diario listo: ${result.newlyCompletedDailyQuests[0]}!`,
         );
+      } else if (result.isDailySpecial) {
+        showUnlockNotice('¡Especial del día! +50% Lazos extra');
       }
 
       const rewardId = `rw_${Date.now()}_${Math.random()}`;
@@ -719,6 +911,7 @@ export default function App() {
             recipes: unlockedRecipeNames,
           });
 
+          setSelectedLevelDay(nextHighest);
           setSave((prev) => {
             const synced = unlockRecipesForDay(prev, Math.max(prev.highestDay, currentDay + 1));
             return {
@@ -746,9 +939,12 @@ export default function App() {
         }
       }
 
-      window.setTimeout(() => {
-        setCustomers((curr) => curr.filter((c) => c.instanceId !== orderId));
-      }, 1150);
+      window.setTimeout(
+        () => {
+          setCustomers((curr) => curr.filter((c) => c.instanceId !== orderId));
+        },
+        selectedMode === 'hora_pico' ? 750 : 1150,
+      );
     },
     [
       selectedMode,
@@ -757,6 +953,7 @@ export default function App() {
       dayOrdersServed,
       dayConfig,
       currentDay,
+      dailySpecialRecipeId,
       showUnlockNotice,
     ],
   );
@@ -783,6 +980,7 @@ export default function App() {
 
       if (evalResult.status === 'matched') {
         soundEngine.playCraftSparkle();
+        triggerHaptic('craft', saveRef.current.hapticsEnabled ?? true);
         setTray(nextTray);
         setCraftedRecipe(evalResult.recipe);
         setSave((prev) => recordDiscoveredRecipe(prev, evalResult.recipe.id));
@@ -799,7 +997,7 @@ export default function App() {
           )
           .sort((a, b) => a.patience - b.patience);
 
-        if (matchingCustomers.length > 0) {
+        if (matchingCustomers.length > 0 && (saveRef.current.autoDeliverEnabled ?? true)) {
           const targetId = matchingCustomers[0].instanceId;
           if (autoDeliverTimerRef.current !== null) {
             window.clearTimeout(autoDeliverTimerRef.current);
@@ -810,9 +1008,11 @@ export default function App() {
         }
       } else if (evalResult.status === 'partial') {
         soundEngine.playIngredient(nextTray.length - 1);
+        triggerHaptic('tap', saveRef.current.hapticsEnabled ?? true);
         setTray(nextTray);
       } else {
         soundEngine.playOops();
+        triggerHaptic('error', saveRef.current.hapticsEnabled ?? true);
         if (selectedMode === 'hora_pico') {
           setRushCombo(0);
         }
@@ -833,6 +1033,13 @@ export default function App() {
     },
     [craftedRecipe, tray, customers, deliverToCustomer, selectedMode],
   );
+
+  const handleUndoIngredient = useCallback(() => {
+    if (craftedRecipe || tray.length === 0) return;
+    soundEngine.playClick();
+    triggerHaptic('tap', saveRef.current.hapticsEnabled ?? true);
+    setTray((prev) => prev.slice(0, -1));
+  }, [craftedRecipe, tray.length]);
 
   const handleClearTray = useCallback(() => {
     soundEngine.playClick();
@@ -922,6 +1129,35 @@ export default function App() {
     [showUnlockNotice],
   );
 
+  const handleClaimFriendshipReward = useCallback(
+    (characterId: CharacterId, level: FriendshipTierLevel) => {
+      const res = claimFriendshipTierReward(saveRef.current, characterId, level);
+      if (res.claimedCoins > 0) {
+        soundEngine.playLevelUp();
+        triggerHaptic('levelUp', saveRef.current.hapticsEnabled ?? true);
+        particleRef.current?.burst('favorite', 0.5, 0.4);
+        const storage = typeof window !== 'undefined' ? window.localStorage : null;
+        persistSaveData(storage, res.nextSave);
+        setSave(res.nextSave);
+        showUnlockNotice(`¡${res.rewardTitle}: +${res.claimedCoins} Lazos!`);
+      }
+    },
+    [showUnlockNotice],
+  );
+
+  const handleClaimAllFriendshipRewards = useCallback(() => {
+    const res = claimAllFriendshipTierRewards(saveRef.current);
+    if (res.claimedCoins > 0) {
+      soundEngine.playLevelUp();
+      triggerHaptic('levelUp', saveRef.current.hapticsEnabled ?? true);
+      particleRef.current?.burst('favorite', 0.5, 0.42);
+      const storage = typeof window !== 'undefined' ? window.localStorage : null;
+      persistSaveData(storage, res.nextSave);
+      setSave(res.nextSave);
+      showUnlockNotice(`¡${res.claimedCount} premios de amistad: +${res.claimedCoins} Lazos!`);
+    }
+  }, [showUnlockNotice]);
+
   const handleOpenGrandFinale = useCallback(() => {
     soundEngine.playClick();
     soundEngine.playCraftSparkle();
@@ -951,6 +1187,21 @@ export default function App() {
     }
   }, []);
 
+  const handleOpenFortune = useCallback(() => {
+    const res = openDailyFortuneCookie(saveRef.current, getTodayDateKey());
+    if (!res.opened) return null;
+    soundEngine.unlock();
+    soundEngine.playCraftSparkle();
+    soundEngine.playLevelUp();
+    triggerHaptic('levelUp', saveRef.current.hapticsEnabled ?? true);
+    particleRef.current?.burst('favorite', 0.5, 0.45);
+    const storage = typeof window !== 'undefined' ? window.localStorage : null;
+    persistSaveData(storage, res.nextSave);
+    setSave(res.nextSave);
+    showUnlockNotice(`¡Galleta de hoy: +${res.coinsEarned} Lazos!`);
+    return { coinsEarned: res.coinsEarned, message: res.message };
+  }, [showUnlockNotice]);
+
   const matchingCraftedExists =
     craftedRecipe !== null &&
     customers.some(
@@ -963,7 +1214,7 @@ export default function App() {
   return (
     <div
       style={themeCssVars}
-      className="relative flex h-dvh w-full items-center justify-center overflow-hidden bg-[var(--theme-outer,#FFE4EC)] transition-colors duration-300"
+      className="apk-safe-frame relative flex h-dvh w-full items-center justify-center overflow-hidden bg-[var(--theme-outer,#FFE4EC)] transition-colors duration-300"
     >
       <OrientationLock />
 
@@ -980,15 +1231,22 @@ export default function App() {
             bestRushServed={save.bestRushServed}
             bestEndlessServed={save.bestEndlessServed}
             readyDailyCount={readyDailyCount}
+            readyFriendsCount={readyFriendsCount}
             readyMilestonesCount={readyMilestonesCount}
             discoveredRecipesCount={save.discoveredRecipes.length}
             totalRecipesCount={RECIPES.length}
             ownedDecorCount={new Set(save.ownedDecor).size}
             totalDecorCount={DECOR_ITEMS.length}
+            extrasUnread={extrasUnread}
             theme={activeTheme}
             outfit={save.equippedDecor.outfit}
             savedSession={savedSession}
             selectedMode={selectedMode}
+            selectedLevelDay={Math.min(selectedLevelDay, save.highestDay)}
+            onChangeLevelDay={(day) => {
+              soundEngine.playClick();
+              setSelectedLevelDay(Math.max(1, Math.min(save.highestDay, day)));
+            }}
             onSelectMode={(m) => {
               soundEngine.playClick();
               setSelectedMode(m);
@@ -1002,6 +1260,10 @@ export default function App() {
               soundEngine.playClick();
               setActiveModal('shop');
             }}
+            onOpenExtras={() => {
+              soundEngine.playClick();
+              setExtrasOpen(true);
+            }}
             onOpenSecretNote={handleOpenSecretNote}
             allMilestonesCompleted={allMilestonesCompleted}
             grandFinaleUnread={allMilestonesCompleted && !save.grandFinaleRead}
@@ -1010,6 +1272,10 @@ export default function App() {
             onRequestReset={() => {
               soundEngine.playClick();
               setConfirmResetOpen(true);
+            }}
+            onOpenSettings={() => {
+              soundEngine.playClick();
+              setSettingsOpen(true);
             }}
             onStart={handleStartFromTitle}
             onToggleMute={handleToggleMute}
@@ -1172,6 +1438,7 @@ export default function App() {
               customers={customers}
               maxSlots={getMaxCustomerSlots(selectedMode)}
               craftedRecipe={craftedRecipe}
+              dailySpecialRecipeId={dailySpecialRecipeId}
               kittyCelebrating={kittyCelebrating}
               rewards={rewards}
               onServeCustomer={handleServeCustomer}
@@ -1182,8 +1449,13 @@ export default function App() {
               craftedRecipe={craftedRecipe}
               trayError={trayError}
               unlockedRecipes={save.unlockedRecipes}
+              requestedRecipeIds={getRequestedRecipeIds(customers)}
+              dailySpecialRecipeId={dailySpecialRecipeId}
+              kitchenAssistEnabled={save.kitchenAssistEnabled ?? true}
+              autoDeliverEnabled={save.autoDeliverEnabled ?? true}
               highestDay={save.highestDay}
               onAddIngredient={handleAddIngredient}
+              onUndoIngredient={handleUndoIngredient}
               onClearTray={handleClearTray}
               onDeliverCrafted={handleDeliverCraftedBtn}
               canDeliverCrafted={matchingCraftedExists}
@@ -1407,22 +1679,23 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         soundEngine.playClick();
+                        setSettingsOpen(true);
+                      }}
+                      className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-2xl border-[2.5px] border-[#5C4033] bg-white text-sm font-extrabold text-[#5C4033] shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
+                    >
+                      <Sliders className="h-4 w-4 text-[#E0284F]" />
+                      <span>Ajustes</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
                         soundEngine.stopMusic();
                         setScreen('title');
                       }}
                       className="min-h-[44px] rounded-2xl border-[2.5px] border-[#5C4033] bg-[#FFFDD0] text-sm font-extrabold text-[#5C4033] shadow-[0_3px_0_#5C4033] active:translate-y-0.5 active:shadow-none"
                     >
                       Cambiar Modo / Inicio
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        soundEngine.playClick();
-                        setConfirmResetOpen(true);
-                      }}
-                      className="min-h-[44px] rounded-2xl border-2 border-[#5C4033]/50 bg-[#FFD6E0] text-xs font-extrabold text-[#5C4033] active:translate-y-0.5"
-                    >
-                      Reiniciar partida desde 0
                     </button>
                   </div>
                 </div>
@@ -1463,10 +1736,60 @@ export default function App() {
             onClaimDailyQuest={handleClaimDailyQuest}
             onClaimDailyStreak={handleClaimDailyStreak}
             onClaimMilestone={handleClaimMilestone}
+            onClaimFriendshipReward={handleClaimFriendshipReward}
+            onClaimAllFriendshipRewards={handleClaimAllFriendshipRewards}
             onOpenSecretNote={handleOpenSecretNote}
             onClose={() => {
               soundEngine.playClick();
               setActiveModal('none');
+            }}
+          />
+        )}
+
+        {settingsOpen && (
+          <SettingsModal
+            save={save}
+            onChangeMusicVolume={(val) => {
+              setSave((prev) => ({ ...prev, musicVolume: val }));
+            }}
+            onChangeSfxVolume={(val) => {
+              setSave((prev) => ({ ...prev, sfxVolume: val }));
+            }}
+            onToggleHaptics={() => {
+              setSave((prev) => {
+                const nextVal = !(prev.hapticsEnabled ?? true);
+                if (nextVal) triggerHaptic('tap', true);
+                return { ...prev, hapticsEnabled: nextVal };
+              });
+            }}
+            onToggleKitchenAssist={() => {
+              soundEngine.playClick();
+              setSave((prev) => ({
+                ...prev,
+                kitchenAssistEnabled: !(prev.kitchenAssistEnabled ?? true),
+              }));
+            }}
+            onToggleAutoDeliver={() => {
+              soundEngine.playClick();
+              setSave((prev) => ({
+                ...prev,
+                autoDeliverEnabled: !(prev.autoDeliverEnabled ?? true),
+              }));
+            }}
+            onClose={() => {
+              soundEngine.playClick();
+              setSettingsOpen(false);
+            }}
+          />
+        )}
+
+        {extrasOpen && (
+          <ExtrasModal
+            save={save}
+            onOpenFortune={handleOpenFortune}
+            onClose={() => {
+              soundEngine.playClick();
+              setExtrasOpen(false);
             }}
           />
         )}

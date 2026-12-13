@@ -1,0 +1,13 @@
+{
+  "appId": "com.kittysweetcafe.app",
+  "appName": "Kitty's Sweet Café",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "backgroundColor": "#FFE4EC",
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}

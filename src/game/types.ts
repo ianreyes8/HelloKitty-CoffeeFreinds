@@ -200,6 +200,17 @@ export interface CharacterDef {
   giftUnlockLevel: number;
   accentHex: string;
   vipEligible?: boolean;
+  friendshipNote: string;
+  bestFriendTitle: string;
+}
+
+export type FriendshipTierLevel = 2 | 3 | 4 | 5;
+
+export interface FriendshipTierDef {
+  level: FriendshipTierLevel;
+  title: string;
+  rewardCoins: number;
+  perkLabel: string;
 }
 
 export interface DecorItemDef {
@@ -252,11 +263,22 @@ export type MilestoneMetric =
   | 'friendsAtLevel2'
   | 'friendsAtLevel3'
   | 'friendsAtLevel5'
-  | 'streakCount';
+  | 'streakCount'
+  | 'vipServed'
+  | 'dailySpecialsServed'
+  | 'fortunesOpened'
+  | 'favoriteOrdersServed'
+  | 'bestRushCombo'
+  | 'dailyQuestsClaimed'
+  | 'ownedThemesCount'
+  | 'ownedOutfitsCount'
+  | 'ownedMusicCount';
 
 export interface MilestoneDef {
   id: string;
   title: string;
+  description?: string;
+  category?: 'progreso' | 'especial';
   target: number;
   metric: MilestoneMetric;
   rewardCoins: number;
@@ -284,10 +306,21 @@ export interface DailyQuestState {
   quests: DailyQuestItem[];
 }
 
+export type DailyConnectionStatus = 'connected' | 'missed' | 'none';
+
+export interface DailyConnectionEntry {
+  dateKey: string;
+  dayNumber: string;
+  weekdayShort: string;
+  isToday: boolean;
+  status: DailyConnectionStatus;
+}
+
 export interface DailyStreakState {
   count: number;
   lastDateKey: string;
   claimedToday: boolean;
+  connectedDates?: string[];
 }
 
 export interface ActiveSessionSnapshot {
@@ -324,6 +357,20 @@ export interface SaveData {
   ownedDecor: DecorId[];
   equippedDecor: EquippedDecor;
   muted: boolean;
+  musicVolume?: number;
+  sfxVolume?: number;
+  hapticsEnabled?: boolean;
+  kitchenAssistEnabled?: boolean;
+  autoDeliverEnabled?: boolean;
+  lastFortuneDateKey?: string;
+  lastFortuneText?: string;
+  vipServed?: number;
+  dailySpecialsServed?: number;
+  fortunesOpened?: number;
+  favoriteOrdersServed?: number;
+  bestRushCombo?: number;
+  dailyQuestsClaimed?: number;
+  claimedFriendshipRewards?: string[];
 }
 
 export type SequenceEvaluation =

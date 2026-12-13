@@ -5,8 +5,11 @@ import {
   applyOrderDelivery,
   areAllMilestonesCompleted,
   areRecipeIngredientsUnlocked,
+  canOpenDailyFortune,
+  claimAllFriendshipTierRewards,
   claimDailyQuestReward,
   claimDailyStreakReward,
+  claimFriendshipTierReward,
   claimMilestoneReward,
   clearActiveSession,
   computeFriendshipLevel,
@@ -16,14 +19,24 @@ import {
   ensureDailyStreak,
   ensureTodayQuests,
   evaluateIngredientSequence,
+  fillMissingCustomerSlots,
   generateDailyQuests,
+  getDailyConnectionHistory,
+  getDailySpecialRecipeId,
   getDayConfig,
   getEndlessWaveConfig,
+  getFriendshipBonusCoins,
+  getFriendshipTierStatuses,
   getMaxCustomerSlots,
   getMilestoneProgress,
   getMilestonesCompletionSummary,
   getModePatienceAndSpawn,
+  getNextValidIngredients,
+  getReadyFriendshipRewardsCount,
+  getRequestedRecipeIds,
   getStarterSlotIndices,
+  getTimeUntilDayDeadline,
+  getTodayDateKey,
   getUnlockedIngredients,
   isIngredientUnlocked,
   isModeUnlocked,
@@ -32,11 +45,13 @@ import {
   loadSaveData,
   markGrandFinaleRead,
   markSecretNoteRead,
+  openDailyFortuneCookie,
   persistActiveSession,
   persistSaveData,
   pickFriendshipPhrase,
   purchaseOrEquipDecor,
   recordDiscoveredRecipe,
+  refreshDailyProgress,
   resetAllGameData,
   unlockRecipesForDay,
 } from './logic';
@@ -503,7 +518,18 @@ test('hora_pico uses 4 simultaneous customer slots while other modes keep 3', ()
   assert.deepEqual(getStarterSlotIndices('niveles'), [0, 2]);
 
   const rush = getModePatienceAndSpawn('hora_pico', 1, 0);
-  assert.ok(rush.spawnChance >= 0.6);
+  assert.equal(rush.spawnChance, 1);
+
+  const partial = [
+    createCustomerOrder(0, ['pastel_fresa', 'matcha_latte'], []),
+    createCustomerOrder(2, ['pastel_fresa', 'matcha_latte'], ['mimi']),
+  ];
+  const refilled = fillMissingCustomerSlots(partial, 'hora_pico', ['pastel_fresa', 'matcha_latte']);
+  assert.equal(refilled.length, 4);
+  assert.deepEqual(
+    refilled.map((c) => c.slotIndex).sort((a, b) => a - b),
+    [0, 1, 2, 3],
+  );
 });
 
 test('ingredients unlock progressively at Day 5 and Day 10 and never start unlocked', () => {
@@ -701,6 +727,12 @@ test('areAllMilestonesCompleted activates only when every milestone is completed
     highestDay: 30,
     bestRushServed: 50,
     bestEndlessServed: 100,
+    vipServed: 30,
+    dailySpecialsServed: 20,
+    fortunesOpened: 14,
+    favoriteOrdersServed: 100,
+    bestRushCombo: 15,
+    dailyQuestsClaimed: 30,
     ownedDecor: DECOR_ITEMS.map((d) => d.id),
     discoveredRecipes: RECIPES.map((r) => r.id),
     dailyStreak: { count: 30, lastDateKey: '2026-12-12', claimedToday: true },
@@ -729,4 +761,325 @@ test('areAllMilestonesCompleted activates only when every milestone is completed
   assert.equal(areAllMilestonesCompleted(reloaded), true);
 });
 
+test('daily streak logs connected vs missed days, enforces 11:59 PM deadline, and backfills legacy saves', () => {
+  // Connect Dec 09 and Dec 10, skip Dec 11, connect Dec 12 at 23:58 (before 11:59 PM)
+  const cleanStart: SaveData = {
+    ...freshSave(),
+    dailyStreak: { count: 1, lastDateKey: '', claimedToday: false, connectedDates: [] },
+  };
+  let save = ensureDailyStreak(cleanStart, '2026-12-09');
+  save = ensureDailyStreak(save, '2026-12-10');
+  assert.equal(save.dailyStreak.count, 2);
+  assert.deepEqual(save.dailyStreak.connectedDates, ['2026-12-09', '2026-12-10']);
 
+  const lateNightKey = getTodayDateKey(new Date(2026, 11, 12, 23, 58, 0));
+  assert.equal(lateNightKey, '2026-12-12');
+  save = refreshDailyProgress(save, lateNightKey);
+  // Dec 11 was missed so streak resets to 1, while connectedDates retains Dec 09, 10, 12
+  assert.equal(save.dailyStreak.count, 1);
+  assert.deepEqual(save.dailyStreak.connectedDates, ['2026-12-09', '2026-12-10', '2026-12-12']);
+
+  const history = getDailyConnectionHistory(save.dailyStreak, '2026-12-12', 7);
+  assert.equal(history.length, 7);
+  const byDate = new Map(history.map((h) => [h.dateKey, h.status]));
+  assert.equal(byDate.get('2026-12-08'), 'none');
+  assert.equal(byDate.get('2026-12-09'), 'connected');
+  assert.equal(byDate.get('2026-12-10'), 'connected');
+  assert.equal(byDate.get('2026-12-11'), 'missed');
+  assert.equal(byDate.get('2026-12-12'), 'connected');
+
+  // After 11:59 PM rollover at 00:00:05 on Dec 13, streak advances to 2
+  const afterMidnightKey = getTodayDateKey(new Date(2026, 11, 13, 0, 0, 5));
+  assert.equal(afterMidnightKey, '2026-12-13');
+  const nextDaySave = refreshDailyProgress(save, afterMidnightKey);
+  assert.equal(nextDaySave.dailyStreak.count, 2);
+  assert.equal(nextDaySave.dailyStreak.claimedToday, false);
+
+  // Deadline timer accuracy around 23:15 vs 14:30
+  const urgent = getTimeUntilDayDeadline(new Date(2026, 11, 12, 23, 15, 0));
+  assert.equal(urgent.hours, 0);
+  assert.equal(urgent.minutes, 44);
+  assert.equal(urgent.isUrgent, true);
+
+  const midday = getTimeUntilDayDeadline(new Date(2026, 11, 12, 14, 30, 0));
+  assert.equal(midday.hours, 9);
+  assert.equal(midday.minutes, 29);
+  assert.equal(midday.isUrgent, false);
+
+  // Legacy save without connectedDates backfills prior consecutive streak days
+  const legacyRaw = JSON.stringify({
+    ...freshSave(),
+    dailyStreak: { count: 3, lastDateKey: '2026-12-12', claimedToday: true },
+  });
+  const migrated = loadSaveData({ getItem: () => legacyRaw }, '2026-12-12');
+  assert.equal(migrated.dailyStreak.count, 3);
+  assert.deepEqual(migrated.dailyStreak.connectedDates, [
+    '2026-12-10',
+    '2026-12-11',
+    '2026-12-12',
+  ]);
+});
+
+test('getNextValidIngredients and getRequestedRecipeIds guide cooking and clamp comfort prefs cleanly', () => {
+  const unlocked = INITIAL_SAVE_DATA.unlockedRecipes; // pastel_fresa, matcha_latte, choco_cupcake, leche_fresa
+  assert.deepEqual(
+    getNextValidIngredients(['masa'], unlocked).sort(),
+    ['chocolate', 'fresas'],
+  );
+  assert.deepEqual(
+    getNextValidIngredients(['masa', 'fresas'], unlocked),
+    ['crema'],
+  );
+  assert.deepEqual(getNextValidIngredients(['crema'], unlocked), []);
+
+  const orders: CustomerOrder[] = [
+    {
+      instanceId: 'o1',
+      slotIndex: 0,
+      characterId: 'mimi',
+      recipeId: 'pastel_fresa',
+      patience: 90,
+      maxPatience: 100,
+      mood: 'waiting',
+    },
+    {
+      instanceId: 'o2',
+      slotIndex: 1,
+      characterId: 'pompom',
+      recipeId: 'matcha_latte',
+      secondaryRecipeId: 'choco_cupcake',
+      isVip: true,
+      patience: 80,
+      maxPatience: 100,
+      mood: 'waiting',
+    },
+    {
+      instanceId: 'o3',
+      slotIndex: 2,
+      characterId: 'kuromi',
+      recipeId: 'leche_fresa',
+      patience: 100,
+      maxPatience: 100,
+      mood: 'served',
+    },
+  ];
+  assert.deepEqual(
+    getRequestedRecipeIds(orders).sort(),
+    ['choco_cupcake', 'matcha_latte', 'pastel_fresa'],
+  );
+
+  // Comfort prefs persist and clamp out-of-range volumes
+  const map = new Map<string, string>();
+  const mockStorage = {
+    getItem: (k: string) => map.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      map.set(k, v);
+    },
+  };
+  persistSaveData(mockStorage, {
+    ...freshSave(),
+    musicVolume: 0.35,
+    sfxVolume: 0.6,
+    hapticsEnabled: false,
+    kitchenAssistEnabled: false,
+    autoDeliverEnabled: false,
+  });
+  const loaded = loadSaveData(mockStorage);
+  assert.equal(loaded.musicVolume, 0.35);
+  assert.equal(loaded.sfxVolume, 0.6);
+  assert.equal(loaded.hapticsEnabled, false);
+  assert.equal(loaded.kitchenAssistEnabled, false);
+  assert.equal(loaded.autoDeliverEnabled, false);
+});
+
+test('daily special grants +50% Lazos deterministically and fortune cookie opens once per day offline', () => {
+  const pool = INITIAL_SAVE_DATA.unlockedRecipes;
+  const specialA = getDailySpecialRecipeId('2026-12-13', pool);
+  const specialB = getDailySpecialRecipeId('2026-12-13', pool);
+  assert.equal(specialA, specialB);
+  assert.ok(pool.includes(specialA));
+
+  const order: CustomerOrder = {
+    instanceId: 'sp_1',
+    slotIndex: 0,
+    characterId: 'mimi',
+    recipeId: 'pastel_fresa',
+    patience: 85,
+    maxPatience: 100,
+    mood: 'waiting',
+  };
+  const normal = applyOrderDelivery(freshSave(), order, () => 0, 'matcha_latte');
+  const special = applyOrderDelivery(freshSave(), order, () => 0, 'pastel_fresa');
+  assert.equal(normal.isDailySpecial, false);
+  assert.equal(special.isDailySpecial, true);
+  assert.equal(normal.coinsEarned, 18);
+  assert.equal(special.coinsEarned, 27); // 18 + round(18 * 0.5) = 27
+
+  let save = freshSave();
+  assert.equal(canOpenDailyFortune(save, '2026-12-13'), true);
+  const open1 = openDailyFortuneCookie(save, '2026-12-13');
+  assert.equal(open1.opened, true);
+  assert.ok([10, 15, 20].includes(open1.coinsEarned));
+  assert.ok(open1.message.length > 10);
+  save = open1.nextSave;
+
+  assert.equal(canOpenDailyFortune(save, '2026-12-13'), false);
+  const openAgain = openDailyFortuneCookie(save, '2026-12-13');
+  assert.equal(openAgain.opened, false);
+  assert.equal(openAgain.coinsEarned, 0);
+  assert.equal(openAgain.nextSave.coins, save.coins);
+
+  // Next day resets cookie availability and persistence preserves last fortune
+  assert.equal(canOpenDailyFortune(save, '2026-12-14'), true);
+  const map = new Map<string, string>();
+  persistSaveData({ setItem: (k, v) => void map.set(k, v) }, save);
+  const reloaded = loadSaveData({ getItem: (k) => map.get(k) ?? null }, '2026-12-13');
+  assert.equal(reloaded.lastFortuneDateKey, '2026-12-13');
+  assert.equal(reloaded.lastFortuneText, open1.message);
+  assert.equal(canOpenDailyFortune(reloaded, '2026-12-13'), false);
+  assert.equal(reloaded.fortunesOpened, 1);
+});
+
+test('special achievements track VIP, daily specials, favorites, combos, fortunes, quests, and decor categories', () => {
+  const specials = MILESTONES.filter((m) => m.category === 'especial');
+  assert.ok(specials.length >= 15);
+  assert.ok(specials.every((m) => Boolean(m.description)));
+
+  let save = freshSave();
+  const favOrder: CustomerOrder = {
+    instanceId: 'sp_fav',
+    slotIndex: 0,
+    characterId: 'mimi',
+    recipeId: 'pastel_fresa', // favorite for mimi
+    patience: 90,
+    maxPatience: 100,
+    mood: 'waiting',
+  };
+  const res1 = applyOrderDelivery(save, favOrder, () => 0, 'pastel_fresa');
+  save = res1.nextSave;
+  assert.equal(save.favoriteOrdersServed, 1);
+  assert.equal(save.dailySpecialsServed, 1);
+
+  const vipOrder: CustomerOrder = {
+    instanceId: 'sp_vip',
+    slotIndex: 1,
+    characterId: 'pompom',
+    recipeId: 'matcha_latte',
+    isVip: true,
+    patience: 85,
+    maxPatience: 100,
+    mood: 'waiting',
+  };
+  save = applyOrderDelivery(save, vipOrder, () => 0).nextSave;
+  assert.equal(save.vipServed, 1);
+
+  save = openDailyFortuneCookie(save, '2026-12-13').nextSave;
+  assert.equal(
+    getMilestoneProgress(save, MILESTONES.find((m) => m.id === 'fortune_1')!),
+    1,
+  );
+  const claimFortune = claimMilestoneReward(save, 'fortune_1');
+  assert.equal(claimFortune.claimedCoins, 20);
+  save = claimFortune.nextSave;
+
+  // Decor category counts
+  save = {
+    ...save,
+    bestRushCombo: 6,
+    dailyQuestsClaimed: 5,
+    ownedDecor: [
+      ...save.ownedDecor,
+      'san_valentin',
+      'primavera',
+      'verano',
+      'lazo_dorado',
+      'diadema_fresa',
+      'boina_pastel',
+      'gorro_chef',
+    ],
+  };
+  assert.equal(
+    getMilestoneProgress(save, MILESTONES.find((m) => m.id === 'themes_4')!),
+    4,
+  );
+  assert.equal(
+    getMilestoneProgress(save, MILESTONES.find((m) => m.id === 'outfits_5')!),
+    5,
+  );
+  assert.equal(
+    getMilestoneProgress(save, MILESTONES.find((m) => m.id === 'rush_combo_5')!),
+    6,
+  );
+  assert.equal(
+    getMilestoneProgress(save, MILESTONES.find((m) => m.id === 'quests_5')!),
+    5,
+  );
+});
+
+test('tiered friendship rewards claim once per tier, unlock passive coin perks, and persist cleanly', () => {
+  assert.equal(getFriendshipBonusCoins(2, true), 0);
+  assert.equal(getFriendshipBonusCoins(3, true), 3);
+  assert.equal(getFriendshipBonusCoins(3, false), 0);
+  assert.equal(getFriendshipBonusCoins(5, false), 2);
+  assert.equal(getFriendshipBonusCoins(5, true), 5);
+
+  let save: SaveData = {
+    ...freshSave(),
+    friendships: {
+      ...freshSave().friendships,
+      mimi: { points: 15, level: 3 },
+      pochin: { points: 36, level: 5 },
+    },
+  };
+
+  // Mimi lv3 => lv2 + lv3 ready; Pochin lv5 => lv2, lv3, lv4, lv5 ready (total 6)
+  assert.equal(getReadyFriendshipRewardsCount(save), 6);
+  const mimiTiers = getFriendshipTierStatuses(save, 'mimi');
+  assert.equal(mimiTiers[0].unlocked, true);
+  assert.equal(mimiTiers[1].unlocked, true);
+  assert.equal(mimiTiers[2].unlocked, false);
+
+  // Claim single tier
+  const coinsBefore = save.coins;
+  const claimSingle = claimFriendshipTierReward(save, 'mimi', 2);
+  assert.equal(claimSingle.claimedCoins, 18);
+  assert.equal(claimSingle.nextSave.coins, coinsBefore + 18);
+  save = claimSingle.nextSave;
+
+  // Duplicate claim yields 0
+  const dup = claimFriendshipTierReward(save, 'mimi', 2);
+  assert.equal(dup.claimedCoins, 0);
+
+  // Cannot claim locked tier
+  const locked = claimFriendshipTierReward(save, 'mimi', 4);
+  assert.equal(locked.claimedCoins, 0);
+
+  // Claim all remaining ready tiers (5 remaining: mimi_lv3 25 + pochin 18+25+35+55 = 158)
+  const bulk = claimAllFriendshipTierRewards(save);
+  assert.equal(bulk.claimedCount, 5);
+  assert.equal(bulk.claimedCoins, 158);
+  assert.equal(getReadyFriendshipRewardsCount(bulk.nextSave), 0);
+  save = bulk.nextSave;
+
+  // Passive bonus applies in applyOrderDelivery for level 5 pochin favorite
+  const pochinFav: CustomerOrder = {
+    instanceId: 'pf_1',
+    slotIndex: 0,
+    characterId: 'pochin',
+    recipeId: 'leche_fresa',
+    patience: 90,
+    maxPatience: 100,
+    mood: 'waiting',
+  };
+  const delivery = applyOrderDelivery(save, pochinFav, () => 0);
+  assert.equal(delivery.friendshipBonus, 5);
+  // 8 base + 3 speed + 3 fav + 5 friendshipBonus = 19
+  assert.equal(delivery.coinsEarned, 19);
+
+  // Persistence roundtrip
+  const store = new Map<string, string>();
+  persistSaveData({ setItem: (k, v) => void store.set(k, v) }, delivery.nextSave);
+  const reloaded = loadSaveData({ getItem: (k) => store.get(k) ?? null });
+  assert.equal(getReadyFriendshipRewardsCount(reloaded), 0);
+  assert.equal(reloaded.claimedFriendshipRewards?.length, 6);
+});

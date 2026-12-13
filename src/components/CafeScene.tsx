@@ -1,6 +1,6 @@
 import React from 'react';
 import { CHARACTERS, RECIPES, THEME_PALETTES } from '../game/data';
-import { CustomerOrder, EquippedDecor, RecipeDef, ThemePalette } from '../game/types';
+import { CustomerOrder, EquippedDecor, RecipeDef, RecipeId, ThemePalette } from '../game/types';
 import { CustomerSvg, KittyChefSvg } from './svg/Characters';
 import { GoldenBowIcon, HeartIcon, RecipeIcon } from './svg/FoodAndItems';
 
@@ -16,6 +16,7 @@ interface CafeSceneProps {
   decor: EquippedDecor;
   customers: CustomerOrder[];
   maxSlots?: number;
+  dailySpecialRecipeId?: RecipeId;
   craftedRecipe: RecipeDef | null;
   kittyCelebrating: boolean;
   rewards: FloatingReward[];
@@ -535,6 +536,7 @@ export const CafeScene: React.FC<CafeSceneProps> = ({
   decor,
   customers,
   maxSlots = 3,
+  dailySpecialRecipeId,
   craftedRecipe,
   kittyCelebrating,
   rewards,
@@ -731,6 +733,10 @@ export const CafeScene: React.FC<CafeSceneProps> = ({
           const isFav =
             charDef.favoriteRecipe === order.recipeId ||
             charDef.favoriteRecipe === order.secondaryRecipeId;
+          const isDailySpecial =
+            Boolean(dailySpecialRecipeId) &&
+            (order.recipeId === dailySpecialRecipeId ||
+              order.secondaryRecipeId === dailySpecialRecipeId);
           const patiencePct = Math.max(0, Math.min(100, (order.patience / order.maxPatience) * 100));
           const barColor =
             patiencePct > 55 ? '#74C69D' : patiencePct > 25 ? '#FFD166' : '#FF5C8A';
@@ -797,7 +803,7 @@ export const CafeScene: React.FC<CafeSceneProps> = ({
                         : 'border-[#5C4033] bg-white shadow-[0_2px_0_#5C4033]'
                   }`}
                 >
-                  {order.isVip && (
+                  {order.isVip ? (
                     <span
                       className={`-mt-3 mb-0.5 rounded-md border border-[#5C4033] bg-[#FFD166] font-black tracking-wide text-[#5C4033] ${
                         isFourCols ? 'px-1 text-[8px] sm:px-1.5 sm:text-[9px]' : 'px-1.5 py-0.2 text-[9px]'
@@ -805,7 +811,15 @@ export const CafeScene: React.FC<CafeSceneProps> = ({
                     >
                       ★ VIP {secondaryDef ? 'COMBO' : ''}
                     </span>
-                  )}
+                  ) : isDailySpecial ? (
+                    <span
+                      className={`-mt-3 mb-0.5 rounded-md border border-[#8A5A00] bg-[#FFE066] font-black tracking-wide text-[#5C4033] ${
+                        isFourCols ? 'px-1 text-[8px] sm:px-1.5 sm:text-[9px]' : 'px-1.5 py-0.2 text-[9px]'
+                      }`}
+                    >
+                      ★ +50%
+                    </span>
+                  ) : null}
                   <div className="flex items-center gap-0.5">
                     <RecipeIcon
                       id={recipeDef.id}

@@ -3,7 +3,9 @@ import {
   CHARACTER_LIST,
   DECOR_ITEMS,
   DEFAULT_OWNED_DECOR,
+  FORTUNE_MESSAGES,
   FRIENDSHIP_PHRASES_BY_LEVEL,
+  FRIENDSHIP_TIER_REWARDS,
   INGREDIENTS,
   INITIAL_SAVE_DATA,
   MILESTONES,
@@ -14,9 +16,12 @@ import {
   ActiveSessionSnapshot,
   CharacterId,
   CustomerOrder,
+  DailyConnectionEntry,
   DailyQuestItem,
   DailyQuestState,
+  DailyStreakState,
   DecorId,
+  FriendshipTierLevel,
   GameMode,
   IngredientDef,
   IngredientId,
@@ -112,6 +117,39 @@ export function evaluateIngredientSequence(
   return { status: 'invalid' };
 }
 
+export function getNextValidIngredients(
+  sequence: IngredientId[],
+  unlockedRecipes: RecipeId[],
+): IngredientId[] {
+  const unlockedSet = new Set(unlockedRecipes);
+  const available = RECIPES.filter((r) => unlockedSet.has(r.id));
+  const validNext = new Set<IngredientId>();
+
+  for (const recipe of available) {
+    if (recipe.ingredients.length <= sequence.length) continue;
+    const prefixMatches = sequence.every(
+      (ing, idx) => recipe.ingredients[idx] === ing,
+    );
+    if (prefixMatches) {
+      validNext.add(recipe.ingredients[sequence.length]);
+    }
+  }
+
+  return Array.from(validNext);
+}
+
+export function getRequestedRecipeIds(customers: CustomerOrder[]): RecipeId[] {
+  const requested = new Set<RecipeId>();
+  for (const c of customers) {
+    if (c.mood === 'served') continue;
+    requested.add(c.recipeId);
+    if (c.secondaryRecipeId) {
+      requested.add(c.secondaryRecipeId);
+    }
+  }
+  return Array.from(requested);
+}
+
 export interface DayConfig {
   day: number;
   title: string;
@@ -175,7 +213,7 @@ export function getModePatienceAndSpawn(
     return { patienceDecayPerTick: 0.52, spawnChance: 0.24 };
   }
   if (mode === 'hora_pico') {
-    return { patienceDecayPerTick: 1.05, spawnChance: 0.64 };
+    return { patienceDecayPerTick: 1.05, spawnChance: 1 };
   }
   if (mode === 'infinito') {
     const endless = getEndlessWaveConfig(endlessServed);
@@ -351,6 +389,8 @@ export function recordDiscoveredRecipe(
 export interface ServeResult {
   nextSave: SaveData;
   coinsEarned: number;
+  friendshipBonus: number;
+  isDailySpecial: boolean;
   heartsEarned: number;
   isFavorite: boolean;
   leveledUp: boolean;
@@ -395,23 +435,43 @@ export function deliverVipFirstStep(
   return { nextSave, updatedOrder, partialCoins };
 }
 
+export function getFriendshipBonusCoins(
+  friendshipLevel: number,
+  isFavorite: boolean,
+): number {
+  let bonus = 0;
+  if (friendshipLevel >= 3 && isFavorite) {
+    bonus += 3;
+  }
+  if (friendshipLevel >= 5) {
+    bonus += 2;
+  }
+  return bonus;
+}
+
 export function applyOrderDelivery(
   save: SaveData,
   order: CustomerOrder,
   rng: () => number = Math.random,
+  dailySpecialId?: RecipeId | null,
 ): ServeResult {
   const recipe = RECIPES.find((r) => r.id === order.recipeId) ?? RECIPES[0];
   const charDef = CHARACTERS[order.characterId];
   const isFavorite = charDef.favoriteRecipe === order.recipeId;
+  const prevProgress = save.friendships[order.characterId] ?? { points: 0, level: 1 };
 
   const speedBonus = order.patience >= 75 ? 3 : 0;
   const favBonus = isFavorite ? 3 : 0;
   const vipBonus = order.isVip ? 8 : 0;
-  const coinsEarned = recipe.rewardCoins + speedBonus + favBonus + vipBonus;
+  const friendshipBonus = getFriendshipBonusCoins(prevProgress.level, isFavorite);
+  const isDailySpecial = Boolean(dailySpecialId && dailySpecialId === order.recipeId);
+  const preSpecialCoins =
+    recipe.rewardCoins + speedBonus + favBonus + vipBonus + friendshipBonus;
+  const specialBonus = isDailySpecial ? Math.max(3, Math.round(preSpecialCoins * 0.5)) : 0;
+  const coinsEarned = preSpecialCoins + specialBonus;
   const baseHeart = isFavorite && order.patience >= 50 ? 2 : 1;
   const heartsEarned = baseHeart + (order.isVip ? 1 : 0);
 
-  const prevProgress = save.friendships[order.characterId] ?? { points: 0, level: 1 };
   const nextPoints = prevProgress.points + heartsEarned;
   const newLevel = computeFriendshipLevel(nextPoints);
   const leveledUp = newLevel > prevProgress.level;
@@ -449,6 +509,9 @@ export function applyOrderDelivery(
       coins: save.coins + coinsEarned,
       totalServed: save.totalServed + 1,
       totalHearts: save.totalHearts + heartsEarned,
+      vipServed: (save.vipServed ?? 0) + (order.isVip ? 1 : 0),
+      dailySpecialsServed: (save.dailySpecialsServed ?? 0) + (isDailySpecial ? 1 : 0),
+      favoriteOrdersServed: (save.favoriteOrdersServed ?? 0) + (isFavorite ? 1 : 0),
       dailyQuests: nextDailyQuests,
       friendships: nextFriendships,
       unlockedRecipes,
@@ -464,6 +527,8 @@ export function applyOrderDelivery(
   return {
     nextSave,
     coinsEarned,
+    friendshipBonus,
+    isDailySpecial,
     heartsEarned,
     isFavorite,
     leveledUp,
@@ -488,6 +553,52 @@ function hashDateKey(dateKey: string): number {
     hash = (hash * 31 + dateKey.charCodeAt(i)) >>> 0;
   }
   return hash;
+}
+
+export function getDailySpecialRecipeId(
+  dateKey: string = getTodayDateKey(),
+  unlockedRecipes: RecipeId[] = INITIAL_SAVE_DATA.unlockedRecipes,
+): RecipeId {
+  const pool =
+    unlockedRecipes.length > 0 ? unlockedRecipes : INITIAL_SAVE_DATA.unlockedRecipes;
+  const seed = hashDateKey(dateKey || '2026-12-13');
+  return pool[seed % pool.length];
+}
+
+export function canOpenDailyFortune(
+  save: SaveData,
+  dateKey: string = getTodayDateKey(),
+): boolean {
+  return (save.lastFortuneDateKey ?? '') !== dateKey;
+}
+
+export function openDailyFortuneCookie(
+  save: SaveData,
+  dateKey: string = getTodayDateKey(),
+): { nextSave: SaveData; opened: boolean; coinsEarned: number; message: string } {
+  if (!canOpenDailyFortune(save, dateKey)) {
+    return {
+      nextSave: save,
+      opened: false,
+      coinsEarned: 0,
+      message: save.lastFortuneText || FORTUNE_MESSAGES[0],
+    };
+  }
+  const seed = hashDateKey(`${dateKey}_${save.highestDay}_${save.totalServed}`);
+  const coinsEarned = 10 + (seed % 3) * 5;
+  const message = FORTUNE_MESSAGES[seed % FORTUNE_MESSAGES.length];
+  return {
+    nextSave: {
+      ...save,
+      coins: save.coins + coinsEarned,
+      fortunesOpened: (save.fortunesOpened ?? 0) + 1,
+      lastFortuneDateKey: dateKey,
+      lastFortuneText: message,
+    },
+    opened: true,
+    coinsEarned,
+    message,
+  };
 }
 
 export function generateDailyQuests(
@@ -560,16 +671,80 @@ export function ensureTodayQuests(
   };
 }
 
-export function getPreviousDateKey(dateKey: string): string {
+const DATE_KEY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const MAX_CONNECTED_HISTORY_DAYS = 60;
+const SPANISH_WEEKDAYS_SHORT = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+
+export function isValidDateKey(dateKey: string): boolean {
+  return DATE_KEY_PATTERN.test(dateKey);
+}
+
+export function addDaysToDateKey(dateKey: string, deltaDays: number): string {
   const parts = dateKey.split('-').map((n) => Number.parseInt(n, 10));
   if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) {
     return '';
   }
-  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] - 1));
+  const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2] + deltaDays));
   const y = dt.getUTCFullYear();
   const m = String(dt.getUTCMonth() + 1).padStart(2, '0');
   const d = String(dt.getUTCDate()).padStart(2, '0');
   return `${y}-${m}-${d}`;
+}
+
+export function getPreviousDateKey(dateKey: string): string {
+  return addDaysToDateKey(dateKey, -1);
+}
+
+export function getTimeUntilDayDeadline(now: Date = new Date()): {
+  hours: number;
+  minutes: number;
+  seconds: number;
+  totalSeconds: number;
+  isUrgent: boolean;
+  label: string;
+} {
+  // Each calendar day runs until 23:59:59 (11:59 p. m.) local time.
+  const endOfDay = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    23,
+    59,
+    59,
+    999,
+  );
+  const diffMs = Math.max(0, endOfDay.getTime() - now.getTime());
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const isUrgent = totalSeconds < 3600;
+  const label =
+    hours > 0
+      ? `${hours}h ${String(minutes).padStart(2, '0')}m`
+      : minutes > 0
+        ? `${minutes}m`
+        : '<1m';
+
+  return {
+    hours,
+    minutes,
+    seconds,
+    totalSeconds,
+    isUrgent,
+    label,
+  };
+}
+
+function mergeConnectedDate(
+  connectedDates: string[] | undefined,
+  dateKey: string,
+): string[] {
+  const valid = (connectedDates ?? []).filter(isValidDateKey);
+  if (isValidDateKey(dateKey)) {
+    valid.push(dateKey);
+  }
+  return Array.from(new Set(valid)).sort().slice(-MAX_CONNECTED_HISTORY_DAYS);
 }
 
 export function getDailyStreakRewardCoins(streakCount: number): number {
@@ -581,6 +756,15 @@ export function ensureDailyStreak(
   dateKey: string = getTodayDateKey(),
 ): SaveData {
   const current = save.dailyStreak;
+  const baseConnected = mergeConnectedDate(
+    current?.connectedDates && current.connectedDates.length > 0
+      ? current.connectedDates
+      : current?.lastDateKey
+        ? [current.lastDateKey]
+        : [],
+    dateKey,
+  );
+
   if (!current || !current.lastDateKey) {
     return {
       ...save,
@@ -588,11 +772,22 @@ export function ensureDailyStreak(
         count: 1,
         lastDateKey: dateKey,
         claimedToday: false,
+        connectedDates: baseConnected,
       },
     };
   }
   if (current.lastDateKey === dateKey) {
-    return save;
+    const alreadyLogged = (current.connectedDates ?? []).includes(dateKey);
+    if (alreadyLogged) {
+      return save;
+    }
+    return {
+      ...save,
+      dailyStreak: {
+        ...current,
+        connectedDates: baseConnected,
+      },
+    };
   }
   const prevKey = getPreviousDateKey(dateKey);
   const nextCount = current.lastDateKey === prevKey ? current.count + 1 : 1;
@@ -602,8 +797,59 @@ export function ensureDailyStreak(
       count: nextCount,
       lastDateKey: dateKey,
       claimedToday: false,
+      connectedDates: baseConnected,
     },
   };
+}
+
+export function refreshDailyProgress(
+  save: SaveData,
+  dateKey: string = getTodayDateKey(),
+): SaveData {
+  return ensureDailyStreak(ensureTodayQuests(save, dateKey), dateKey);
+}
+
+export function getDailyConnectionHistory(
+  streak: DailyStreakState | undefined,
+  todayKey: string = getTodayDateKey(),
+  daysCount: number = 7,
+): DailyConnectionEntry[] {
+  const rawDates =
+    streak?.connectedDates && streak.connectedDates.length > 0
+      ? streak.connectedDates
+      : streak?.lastDateKey
+        ? [streak.lastDateKey]
+        : [];
+  const connectedSet = new Set(rawDates.filter(isValidDateKey));
+  const sortedDates = [...connectedSet].sort();
+  const firstConnectedKey = sortedDates[0] ?? todayKey;
+
+  const entries: DailyConnectionEntry[] = [];
+  for (let offset = -(daysCount - 1); offset <= 0; offset++) {
+    const key = addDaysToDateKey(todayKey, offset);
+    if (!key) continue;
+    const parts = key.split('-').map((n) => Number.parseInt(n, 10));
+    const dt = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+    const weekdayShort = SPANISH_WEEKDAYS_SHORT[dt.getUTCDay()] ?? '';
+    const dayNumber = String(parts[2]);
+    const isToday = key === todayKey;
+
+    let status: DailyConnectionEntry['status'] = 'none';
+    if (connectedSet.has(key)) {
+      status = 'connected';
+    } else if (key >= firstConnectedKey && key < todayKey) {
+      status = 'missed';
+    }
+
+    entries.push({
+      dateKey: key,
+      dayNumber,
+      weekdayShort,
+      isToday,
+      status,
+    });
+  }
+  return entries;
 }
 
 export function claimDailyStreakReward(
@@ -613,6 +859,10 @@ export function claimDailyStreakReward(
     return { nextSave: save, claimedCoins: 0 };
   }
   const claimedCoins = getDailyStreakRewardCoins(save.dailyStreak.count);
+  const currentDates = mergeConnectedDate(
+    save.dailyStreak.connectedDates,
+    save.dailyStreak.lastDateKey,
+  );
   return {
     nextSave: {
       ...save,
@@ -620,6 +870,7 @@ export function claimDailyStreakReward(
       dailyStreak: {
         ...save.dailyStreak,
         claimedToday: true,
+        connectedDates: currentDates,
       },
     },
     claimedCoins,
@@ -696,6 +947,7 @@ export function claimDailyQuestReward(
     nextSave: {
       ...save,
       coins: save.coins + quest.rewardCoins,
+      dailyQuestsClaimed: (save.dailyQuestsClaimed ?? 0) + 1,
       dailyQuests: {
         ...save.dailyQuests,
         quests: save.dailyQuests.quests.map((q) =>
@@ -705,6 +957,146 @@ export function claimDailyQuestReward(
     },
     claimedCoins: quest.rewardCoins,
   };
+}
+
+export function getFriendshipRewardId(
+  characterId: CharacterId,
+  level: FriendshipTierLevel,
+): string {
+  return `${characterId}_lv${level}`;
+}
+
+export interface FriendshipTierStatusItem {
+  id: string;
+  level: FriendshipTierLevel;
+  title: string;
+  perkLabel: string;
+  rewardCoins: number;
+  unlocked: boolean;
+  claimed: boolean;
+}
+
+export function getFriendshipTierStatuses(
+  save: SaveData,
+  characterId: CharacterId,
+): FriendshipTierStatusItem[] {
+  const charLevel = save.friendships[characterId]?.level ?? 1;
+  const claimedSet = new Set(save.claimedFriendshipRewards ?? []);
+  return FRIENDSHIP_TIER_REWARDS.map((tier) => {
+    const id = getFriendshipRewardId(characterId, tier.level);
+    return {
+      id,
+      level: tier.level,
+      title: tier.title,
+      perkLabel: tier.perkLabel,
+      rewardCoins: tier.rewardCoins,
+      unlocked: charLevel >= tier.level,
+      claimed: claimedSet.has(id),
+    };
+  });
+}
+
+export function getReadyFriendshipRewardsCount(save: SaveData): number {
+  let count = 0;
+  for (const char of CHARACTER_LIST) {
+    const items = getFriendshipTierStatuses(save, char.id);
+    count += items.filter((item) => item.unlocked && !item.claimed).length;
+  }
+  return count;
+}
+
+export function getUnlockedFriendshipTiersSummary(save: SaveData): {
+  unlockedCount: number;
+  claimedCount: number;
+  readyCount: number;
+  readyCoinsTotal: number;
+  totalCount: number;
+} {
+  let unlockedCount = 0;
+  let claimedCount = 0;
+  let readyCount = 0;
+  let readyCoinsTotal = 0;
+  const totalCount = CHARACTER_LIST.length * FRIENDSHIP_TIER_REWARDS.length;
+
+  for (const char of CHARACTER_LIST) {
+    for (const item of getFriendshipTierStatuses(save, char.id)) {
+      if (item.unlocked) unlockedCount++;
+      if (item.claimed) claimedCount++;
+      if (item.unlocked && !item.claimed) {
+        readyCount++;
+        readyCoinsTotal += item.rewardCoins;
+      }
+    }
+  }
+
+  return {
+    unlockedCount,
+    claimedCount,
+    readyCount,
+    readyCoinsTotal,
+    totalCount,
+  };
+}
+
+export function claimFriendshipTierReward(
+  save: SaveData,
+  characterId: CharacterId,
+  level: FriendshipTierLevel,
+): { nextSave: SaveData; claimedCoins: number; rewardTitle: string } {
+  const tier = FRIENDSHIP_TIER_REWARDS.find((t) => t.level === level);
+  if (!tier) {
+    return { nextSave: save, claimedCoins: 0, rewardTitle: '' };
+  }
+  const rewardId = getFriendshipRewardId(characterId, level);
+  const currentClaimed = save.claimedFriendshipRewards ?? [];
+  if (currentClaimed.includes(rewardId)) {
+    return { nextSave: save, claimedCoins: 0, rewardTitle: '' };
+  }
+  const charLevel = save.friendships[characterId]?.level ?? 1;
+  if (charLevel < level) {
+    return { nextSave: save, claimedCoins: 0, rewardTitle: '' };
+  }
+
+  return {
+    nextSave: {
+      ...save,
+      coins: save.coins + tier.rewardCoins,
+      claimedFriendshipRewards: [...currentClaimed, rewardId],
+    },
+    claimedCoins: tier.rewardCoins,
+    rewardTitle: tier.title,
+  };
+}
+
+export function claimAllFriendshipTierRewards(save: SaveData): {
+  nextSave: SaveData;
+  claimedCoins: number;
+  claimedCount: number;
+} {
+  let cur = save;
+  let claimedCoins = 0;
+  let claimedCount = 0;
+  for (const char of CHARACTER_LIST) {
+    for (const item of getFriendshipTierStatuses(cur, char.id)) {
+      if (item.unlocked && !item.claimed) {
+        const res = claimFriendshipTierReward(cur, char.id, item.level);
+        if (res.claimedCoins > 0) {
+          cur = res.nextSave;
+          claimedCoins += res.claimedCoins;
+          claimedCount++;
+        }
+      }
+    }
+  }
+  return { nextSave: cur, claimedCoins, claimedCount };
+}
+
+function countOwnedDecorInCategory(
+  ownedDecor: DecorId[],
+  category: (typeof DECOR_ITEMS)[number]['category'],
+): number {
+  const ownedSet = new Set(ownedDecor);
+  return DECOR_ITEMS.filter((d) => d.category === category && ownedSet.has(d.id)).length;
 }
 
 export function getMilestoneProgress(save: SaveData, def: MilestoneDef): number {
@@ -731,6 +1123,24 @@ export function getMilestoneProgress(save: SaveData, def: MilestoneDef): number 
       return CHARACTER_LIST.filter((c) => (save.friendships[c.id]?.level ?? 1) >= 5).length;
     case 'streakCount':
       return save.dailyStreak?.count ?? 1;
+    case 'vipServed':
+      return save.vipServed ?? 0;
+    case 'dailySpecialsServed':
+      return save.dailySpecialsServed ?? 0;
+    case 'fortunesOpened':
+      return save.fortunesOpened ?? 0;
+    case 'favoriteOrdersServed':
+      return save.favoriteOrdersServed ?? 0;
+    case 'bestRushCombo':
+      return save.bestRushCombo ?? 0;
+    case 'dailyQuestsClaimed':
+      return save.dailyQuestsClaimed ?? 0;
+    case 'ownedThemesCount':
+      return countOwnedDecorInCategory(save.ownedDecor, 'theme');
+    case 'ownedOutfitsCount':
+      return countOwnedDecorInCategory(save.ownedDecor, 'outfit');
+    case 'ownedMusicCount':
+      return countOwnedDecorInCategory(save.ownedDecor, 'music');
     default:
       return 0;
   }
@@ -882,6 +1292,33 @@ export function createCustomerOrder(
   };
 }
 
+export function fillMissingCustomerSlots(
+  existingCustomers: CustomerOrder[],
+  mode: GameMode,
+  unlockedRecipes: RecipeId[],
+  allowVip = true,
+  rng: () => number = Math.random,
+): CustomerOrder[] {
+  const maxSlots = getMaxCustomerSlots(mode);
+  const occupied = new Set(existingCustomers.map((c) => c.slotIndex));
+  const result = [...existingCustomers];
+
+  for (let slot = 0; slot < maxSlots; slot++) {
+    if (!occupied.has(slot)) {
+      const order = createCustomerOrder(
+        slot,
+        unlockedRecipes,
+        result.map((c) => c.characterId),
+        rng,
+        allowVip,
+      );
+      result.push(order);
+      occupied.add(slot);
+    }
+  }
+  return result;
+}
+
 export function loadSaveData(
   storage: Pick<Storage, 'getItem'> | null,
   dateKey: string = getTodayDateKey(),
@@ -904,12 +1341,34 @@ export function loadSaveData(
         : { dateKey: '', quests: [] },
       dailyStreak:
         parsed.dailyStreak && typeof parsed.dailyStreak.count === 'number'
-          ? {
-              count: Math.max(1, parsed.dailyStreak.count),
-              lastDateKey: typeof parsed.dailyStreak.lastDateKey === 'string' ? parsed.dailyStreak.lastDateKey : '',
-              claimedToday: Boolean(parsed.dailyStreak.claimedToday),
-            }
-          : { ...INITIAL_SAVE_DATA.dailyStreak },
+          ? (() => {
+              const count = Math.max(1, parsed.dailyStreak.count);
+              const lastDateKey =
+                typeof parsed.dailyStreak.lastDateKey === 'string'
+                  ? parsed.dailyStreak.lastDateKey
+                  : '';
+              const rawConnected = Array.isArray(parsed.dailyStreak.connectedDates)
+                ? parsed.dailyStreak.connectedDates.filter(
+                    (d): d is string => typeof d === 'string' && isValidDateKey(d),
+                  )
+                : [];
+              let connectedDates = rawConnected;
+              if (connectedDates.length === 0 && isValidDateKey(lastDateKey)) {
+                const backfillDays = Math.min(count, MAX_CONNECTED_HISTORY_DAYS);
+                connectedDates = [];
+                for (let i = backfillDays - 1; i >= 0; i--) {
+                  const backDate = addDaysToDateKey(lastDateKey, -i);
+                  if (backDate) connectedDates.push(backDate);
+                }
+              }
+              return {
+                count,
+                lastDateKey,
+                claimedToday: Boolean(parsed.dailyStreak.claimedToday),
+                connectedDates: mergeConnectedDate(connectedDates, lastDateKey),
+              };
+            })()
+          : { ...INITIAL_SAVE_DATA.dailyStreak, connectedDates: [] },
       secretNoteRead: Boolean(parsed.secretNoteRead),
       grandFinaleRead: Boolean(parsed.grandFinaleRead),
       unlockedRecipes: (() => {
@@ -989,6 +1448,49 @@ export function loadSaveData(
         };
       })(),
       muted: Boolean(parsed.muted),
+      musicVolume:
+        typeof parsed.musicVolume === 'number' && Number.isFinite(parsed.musicVolume)
+          ? Math.max(0, Math.min(1, parsed.musicVolume))
+          : 0.85,
+      sfxVolume:
+        typeof parsed.sfxVolume === 'number' && Number.isFinite(parsed.sfxVolume)
+          ? Math.max(0, Math.min(1, parsed.sfxVolume))
+          : 0.9,
+      hapticsEnabled:
+        typeof parsed.hapticsEnabled === 'boolean' ? parsed.hapticsEnabled : true,
+      kitchenAssistEnabled:
+        typeof parsed.kitchenAssistEnabled === 'boolean'
+          ? parsed.kitchenAssistEnabled
+          : true,
+      autoDeliverEnabled:
+        typeof parsed.autoDeliverEnabled === 'boolean'
+          ? parsed.autoDeliverEnabled
+          : true,
+      lastFortuneDateKey:
+        typeof parsed.lastFortuneDateKey === 'string' ? parsed.lastFortuneDateKey : '',
+      lastFortuneText:
+        typeof parsed.lastFortuneText === 'string' ? parsed.lastFortuneText : '',
+      vipServed:
+        typeof parsed.vipServed === 'number' ? Math.max(0, parsed.vipServed) : 0,
+      dailySpecialsServed:
+        typeof parsed.dailySpecialsServed === 'number'
+          ? Math.max(0, parsed.dailySpecialsServed)
+          : 0,
+      fortunesOpened:
+        typeof parsed.fortunesOpened === 'number' ? Math.max(0, parsed.fortunesOpened) : 0,
+      favoriteOrdersServed:
+        typeof parsed.favoriteOrdersServed === 'number'
+          ? Math.max(0, parsed.favoriteOrdersServed)
+          : 0,
+      bestRushCombo:
+        typeof parsed.bestRushCombo === 'number' ? Math.max(0, parsed.bestRushCombo) : 0,
+      dailyQuestsClaimed:
+        typeof parsed.dailyQuestsClaimed === 'number'
+          ? Math.max(0, parsed.dailyQuestsClaimed)
+          : 0,
+      claimedFriendshipRewards: Array.isArray(parsed.claimedFriendshipRewards)
+        ? parsed.claimedFriendshipRewards.filter((id): id is string => typeof id === 'string')
+        : [],
     };
     return ensureDailyStreak(ensureTodayQuests(baseSave, dateKey), dateKey);
   } catch {
@@ -1013,9 +1515,13 @@ function cloneInitialSave(dateKey: string = getTodayDateKey()): SaveData {
     ensureTodayQuests(
       {
         ...INITIAL_SAVE_DATA,
-        dailyStreak: { ...INITIAL_SAVE_DATA.dailyStreak },
+        dailyStreak: {
+          ...INITIAL_SAVE_DATA.dailyStreak,
+          connectedDates: [...(INITIAL_SAVE_DATA.dailyStreak.connectedDates ?? [])],
+        },
         unlockedRecipes: [...INITIAL_SAVE_DATA.unlockedRecipes],
         discoveredRecipes: [...INITIAL_SAVE_DATA.discoveredRecipes],
+        claimedFriendshipRewards: [...(INITIAL_SAVE_DATA.claimedFriendshipRewards ?? [])],
         friendships: {
           mimi: { ...INITIAL_SAVE_DATA.friendships.mimi },
           pochin: { ...INITIAL_SAVE_DATA.friendships.pochin },

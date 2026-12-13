@@ -12,6 +12,7 @@ class KawaiiSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private musicBus: GainNode | null = null;
+  private sfxBus: GainNode | null = null;
   private reverbSend: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private rainNoiseBuffer: AudioBuffer | null = null;
@@ -22,6 +23,9 @@ class KawaiiSoundEngine {
   private rainGain: GainNode | null = null;
 
   private muted = false;
+  private musicVolume = 0.85;
+  private sfxVolume = 0.9;
+  private backgroundSuspended = false;
   private schedulerTimer: number | null = null;
   private stepIndex = 0;
   private nextStepTime = 0;
@@ -88,11 +92,16 @@ class KawaiiSoundEngine {
     masterGain.connect(ctx.destination);
     this.masterGain = masterGain;
 
-    // Dedicated music bus so stopping music can mute cleanly without cutting SFX
+    // Dedicated music & SFX buses so volumes can be tuned independently
     const musicBus = ctx.createGain();
-    musicBus.gain.setValueAtTime(0.88, ctx.currentTime);
+    musicBus.gain.setValueAtTime(0.88 * this.musicVolume, ctx.currentTime);
     musicBus.connect(compressor);
     this.musicBus = musicBus;
+
+    const sfxBus = ctx.createGain();
+    sfxBus.gain.setValueAtTime(this.sfxVolume, ctx.currentTime);
+    sfxBus.connect(masterGain);
+    this.sfxBus = sfxBus;
 
     // Genuine Stereo Warm Wooden Jazz-Club Room Convolver
     const reverbSend = ctx.createGain();
@@ -155,9 +164,9 @@ class KawaiiSoundEngine {
         if (this.ctx.state === 'suspended' && (this.musicPlaying || this.previewTrackId)) {
           void this.ctx.resume().catch(() => {});
         }
-        this.musicBus.gain.setTargetAtTime(0.88, this.ctx.currentTime, 0.04);
+        this.musicBus.gain.setTargetAtTime(0.88 * this.musicVolume, this.ctx.currentTime, 0.04);
       }
-      if (this.musicPlaying || this.previewTrackId) {
+      if ((this.musicPlaying || this.previewTrackId) && !this.backgroundSuspended) {
         this.ensureContext();
         this.startScheduler();
       }
@@ -168,12 +177,47 @@ class KawaiiSoundEngine {
     return this.muted;
   }
 
+  public setVolumes(musicVol: number, sfxVol: number): void {
+    this.musicVolume = Math.max(0, Math.min(1, musicVol));
+    this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
+    if (this.ctx) {
+      if (this.musicBus && !this.muted) {
+        this.musicBus.gain.setTargetAtTime(0.88 * this.musicVolume, this.ctx.currentTime, 0.04);
+      }
+      if (this.sfxBus) {
+        this.sfxBus.gain.setTargetAtTime(this.sfxVolume, this.ctx.currentTime, 0.03);
+      }
+    }
+  }
+
+  public suspendForBackground(): void {
+    this.backgroundSuspended = true;
+    this.stopLoopOnly();
+    this.stopRainAmbience();
+    if (this.ctx && this.ctx.state === 'running') {
+      void this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  public resumeFromBackground(): void {
+    if (!this.backgroundSuspended) return;
+    this.backgroundSuspended = false;
+    if (this.muted) return;
+    if (this.ctx && this.ctx.state === 'suspended') {
+      void this.ctx.resume().catch(() => {});
+    }
+    if (this.musicPlaying || this.previewTrackId) {
+      this.ensureContext();
+      this.startScheduler();
+    }
+  }
+
   public setTrack(track: MusicTrackId): void {
     if (this.track === track) return;
     this.track = track;
     if (!this.previewTrackId) {
       this.stepIndex = 0;
-      if (this.musicPlaying && !this.muted) {
+      if (this.musicPlaying && !this.muted && !this.backgroundSuspended) {
         this.stopLoopOnly();
         this.startScheduler();
       } else {
@@ -186,10 +230,10 @@ class KawaiiSoundEngine {
     if (track) this.track = track;
     this.previewTrackId = null;
     this.musicPlaying = true;
-    if (this.muted) return;
+    if (this.muted || this.backgroundSuspended) return;
     const ctx = this.ensureContext();
     if (ctx && this.musicBus) {
-      this.musicBus.gain.setTargetAtTime(0.88, ctx.currentTime, 0.05);
+      this.musicBus.gain.setTargetAtTime(0.88 * this.musicVolume, ctx.currentTime, 0.05);
     }
     this.stopLoopOnly();
     this.startScheduler();
@@ -205,10 +249,10 @@ class KawaiiSoundEngine {
   public startPreview(track: MusicTrackId): void {
     this.previewTrackId = track;
     this.stepIndex = 0;
-    if (this.muted) return;
+    if (this.muted || this.backgroundSuspended) return;
     const ctx = this.ensureContext();
     if (ctx && this.musicBus) {
-      this.musicBus.gain.setTargetAtTime(0.88, ctx.currentTime, 0.04);
+      this.musicBus.gain.setTargetAtTime(0.88 * this.musicVolume, ctx.currentTime, 0.04);
     }
     this.stopLoopOnly();
     this.startScheduler();
@@ -1101,7 +1145,7 @@ class KawaiiSoundEngine {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
       osc.connect(gain);
-      gain.connect(this.masterGain ?? ctx.destination);
+      gain.connect(this.sfxBus ?? this.masterGain ?? ctx.destination);
       osc.start(now);
       osc.stop(now + duration + 0.02);
     } catch {
