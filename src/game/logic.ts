@@ -1656,3 +1656,95 @@ export function resetAllGameData(
   persistSaveData(storage, fresh);
   return fresh;
 }
+
+const BACKUP_CODE_PREFIX = 'KSC1:';
+
+function utf8ToBase64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary);
+}
+
+function base64ToUtf8(base64: string): string {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+export function serializeSaveBackupJson(save: SaveData): string {
+  return JSON.stringify(
+    {
+      app: 'kittys-sweet-cafe',
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      save,
+    },
+    null,
+    2,
+  );
+}
+
+export function encodeSaveBackupCode(save: SaveData): string {
+  const compact = JSON.stringify({
+    app: 'kittys-sweet-cafe',
+    version: 1,
+    save,
+  });
+  return `${BACKUP_CODE_PREFIX}${utf8ToBase64(compact)}`;
+}
+
+export function importSaveBackup(
+  rawInput: string,
+  dateKey: string = getTodayDateKey(),
+): { ok: true; save: SaveData } | { ok: false; error: string } {
+  const trimmed = rawInput.trim();
+  if (!trimmed) {
+    return { ok: false, error: 'Pega un código o selecciona un archivo de respaldo válido.' };
+  }
+
+  try {
+    const jsonText = trimmed.startsWith(BACKUP_CODE_PREFIX)
+      ? base64ToUtf8(trimmed.slice(BACKUP_CODE_PREFIX.length))
+      : trimmed;
+    const parsed = JSON.parse(jsonText) as Record<string, unknown>;
+    const candidate =
+      parsed &&
+      typeof parsed === 'object' &&
+      parsed.app === 'kittys-sweet-cafe' &&
+      parsed.save &&
+      typeof parsed.save === 'object'
+        ? (parsed.save as Record<string, unknown>)
+        : parsed;
+
+    const looksValid =
+      candidate &&
+      typeof candidate === 'object' &&
+      (typeof candidate.coins === 'number' ||
+        typeof candidate.totalServed === 'number' ||
+        (typeof candidate.friendships === 'object' && candidate.friendships !== null));
+
+    if (!looksValid) {
+      return {
+        ok: false,
+        error: 'El archivo o código no corresponde a una partida de Kitty’s Sweet Café.',
+      };
+    }
+
+    const sanitized = loadSaveData(
+      { getItem: () => JSON.stringify(candidate) },
+      dateKey,
+    );
+    return { ok: true, save: sanitized };
+  } catch {
+    return {
+      ok: false,
+      error: 'No se pudo leer el respaldo. Verifica que el código o archivo esté completo.',
+    };
+  }
+}

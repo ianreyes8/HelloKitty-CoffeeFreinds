@@ -1792,6 +1792,19 @@ export default function App() {
                 autoDeliverEnabled: !(prev.autoDeliverEnabled ?? true),
               }));
             }}
+            onImportSave={(importedSave) => {
+              const storage = typeof window !== 'undefined' ? window.localStorage : null;
+              clearActiveSession(storage);
+              persistSaveData(storage, importedSave);
+              setSavedSession(null);
+              setSave(importedSave);
+              setSelectedLevelDay(importedSave.highestDay);
+              soundEngine.playLevelUp();
+              triggerHaptic('levelUp', importedSave.hapticsEnabled ?? true);
+              showUnlockNotice(
+                `¡Partida restaurada! Día ${importedSave.highestDay} · ${importedSave.coins} Lazos`,
+              );
+            }}
             onClose={() => {
               soundEngine.playClick();
               setSettingsOpen(false);

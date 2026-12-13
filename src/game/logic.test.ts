@@ -17,6 +17,7 @@ import {
   computeUnlockedRecipes,
   createCustomerOrder,
   deliverVipFirstStep,
+  encodeSaveBackupCode,
   ensureDailyStreak,
   ensureTodayQuests,
   evaluateIngredientSequence,
@@ -42,6 +43,7 @@ import {
   getTodayDateKey,
   getUnlockedFriendshipTiersSummary,
   getUnlockedIngredients,
+  importSaveBackup,
   isIngredientUnlocked,
   isModeUnlocked,
   isSecretNoteUnlocked,
@@ -57,6 +59,7 @@ import {
   recordDiscoveredRecipe,
   refreshDailyProgress,
   resetAllGameData,
+  serializeSaveBackupJson,
   unlockRecipesForDay,
 } from './logic';
 import { ActiveSessionSnapshot, CustomerOrder, SaveData } from './types';
@@ -1145,4 +1148,41 @@ test('28/28 friendship master reward unlocks Corazón Dorado theme, awards 200 l
   assert.equal(reloaded.friendshipMasterRewardClaimed, true);
   assert.ok(reloaded.ownedDecor.includes(FRIENDSHIP_MASTER_DECOR_ID));
   assert.equal(reloaded.equippedDecor.theme, FRIENDSHIP_MASTER_DECOR_ID);
+});
+
+test('export and import backup roundtrips Vercel/web save data via JSON and KSC1 code', () => {
+  const customSave: SaveData = {
+    ...freshSave(),
+    coins: 420,
+    highestDay: 12,
+    totalServed: 110,
+    lastFortuneText: '¡Dulce alegría y corazón feliz!',
+    friendshipMasterRewardClaimed: true,
+    ownedDecor: [...freshSave().ownedDecor, FRIENDSHIP_MASTER_DECOR_ID],
+  };
+
+  const jsonBackup = serializeSaveBackupJson(customSave);
+  const fromJson = importSaveBackup(jsonBackup);
+  assert.equal(fromJson.ok, true);
+  if (fromJson.ok) {
+    assert.equal(fromJson.save.coins, 420);
+    assert.equal(fromJson.save.highestDay, 12);
+    assert.equal(fromJson.save.totalServed, 110);
+    assert.equal(fromJson.save.lastFortuneText, '¡Dulce alegría y corazón feliz!');
+    assert.equal(fromJson.save.friendshipMasterRewardClaimed, true);
+    assert.ok(fromJson.save.ownedDecor.includes(FRIENDSHIP_MASTER_DECOR_ID));
+  }
+
+  const code = encodeSaveBackupCode(customSave);
+  assert.ok(code.startsWith('KSC1:'));
+  const fromCode = importSaveBackup(code);
+  assert.equal(fromCode.ok, true);
+  if (fromCode.ok) {
+    assert.equal(fromCode.save.coins, 420);
+    assert.equal(fromCode.save.highestDay, 12);
+    assert.equal(fromCode.save.lastFortuneText, '¡Dulce alegría y corazón feliz!');
+  }
+
+  const bad = importSaveBackup('texto invalido');
+  assert.equal(bad.ok, false);
 });
