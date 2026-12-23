@@ -124,3 +124,8 @@ npx cap sync android
 # 4. Abrir el proyecto en Android Studio para generar el APK / AAB
 npx cap open android
 ```
+
+> **Ícono de la app:** se genera desde Android Studio con *New > Image Asset*
+> (tipo *Launcher Icons — Adaptive and Legacy*) sobre la carpeta `res`, no
+> reemplazando a mano los `.png` de `mipmap-*`. Hacerlo a mano rompe el ícono
+> adaptativo (API 26+) y suele mostrar un cuadrado negro en el launcher.
