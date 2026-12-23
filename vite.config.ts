@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {pluginSinInternet} from './scripts/plugin-sin-internet';
 
 export default defineConfig(() => {
   const base = process.env.VITE_BASE || './';
@@ -28,6 +29,7 @@ export default defineConfig(() => {
           }
         },
       },
+      pluginSinInternet(),
     ],
     resolve: {
       alias: {

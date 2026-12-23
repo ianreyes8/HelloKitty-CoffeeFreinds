@@ -79,6 +79,7 @@ npx tsx --test src/game/logic.test.ts src/game/particles.test.ts src/audio/track
 ├── public/
 │   ├── icons/                # Íconos PWA / App (192x192 y 512x512)
 │   └── manifest.webmanifest  # Manifiesto PWA offline
+├── scripts/                  # Service worker que se arma en cada build
 ├── src/
 │   ├── assets/images/        # Ilustraciones (postal y foto recuerdo)
 │   ├── audio/                # Motor Web Audio API, pistas y tests
@@ -103,6 +104,7 @@ El repositorio incluye `vercel.json` listo para desplegar la aplicación estáti
 - **Build command:** `npm run build`
 - **Output directory:** `dist`
 - **Rewrites SPA:** Todas las rutas redirigen a `/index.html` con caché inmutable para `/assets/*`.
+- **Sin internet:** `npm run build` genera `dist/sw.js` (desde `scripts/`), que guarda el juego en el celular en la primera visita. Después abre sin conexión; con conexión siempre abre la versión más nueva. No toca la partida (`localStorage`) y la APK no lo usa.
 
 ---
 
